@@ -5,12 +5,13 @@ import {
   CupSoda,
   LayoutDashboard,
   LogOut,
+  ReceiptText,
   Store,
   Table2,
   X,
 } from "lucide-react";
 
-export type AdminSection = "overview" | "recap" | "products";
+export type AdminSection = "overview" | "recap" | "products" | "ledger";
 
 interface AdminSidebarProps {
   // Bagian aktif yang sedang dilihat admin
@@ -50,6 +51,12 @@ const MENU_ITEMS: {
     label: "Varian Es WatMel",
     description: "Atur menu & harga",
     icon: CupSoda,
+  },
+  {
+    id: "ledger",
+    label: "Catatan Harian",
+    description: "Pengeluaran & stok cup",
+    icon: ReceiptText,
   },
 ];
 

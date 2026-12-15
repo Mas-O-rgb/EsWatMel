@@ -12,19 +12,33 @@ import PaymentMethodChart, { PaymentStatItem } from "@/components/dashboard/Paym
 import CashflowChart from "@/components/dashboard/CashflowChart";
 import RecapTable from "@/components/dashboard/RecapTable";
 import ProductManager from "@/components/admin/ProductManager";
+import TopProductsChart, { TopProductSaleEntry } from "@/components/dashboard/TopProductsChart";
+import DailyLedgerManager from "@/components/admin/DailyLedgerManager";
 
+// Tipe data mentah item transaksi dari tabel Supabase `transaction_items`
+interface RawTransactionItem {
+  transaction_id: number;
+  product_id: number;
+  quantity: number;
+  subtotal: number;
+}
+
+// Tipe data mentah transaksi utama dari tabel Supabase `transactions`
 interface RawTransaction {
+  id?: number;
   total_amount: number;
   payment_method: string;
   sold_at: string;
 }
 
+// Tipe data mentah pengeluaran dari tabel Supabase `expenses`
 interface RawExpense {
   category: "bahan_harian" | "perlengkapan";
   amount: number;
   expense_date: string;
 }
 
+// Mengelompokkan tanggal ke kunci periode harian, mingguan (Senin), atau bulanan (WIB)
 function getJakartaPeriodKey(dateInput: string, period: RecapPeriod): string {
   const dateObj =
     dateInput.length === 10 ? new Date(`${dateInput}T00:00:00+07:00`) : new Date(dateInput);
@@ -38,6 +52,7 @@ function getJakartaPeriodKey(dateInput: string, period: RecapPeriod): string {
   if (period === "day") return jakartaStr;
   if (period === "month") return `${jakartaStr.slice(0, 7)}-01`;
 
+  // Hitung tanggal hari Senin pada pekan yang sama
   const [y, m, d] = jakartaStr.split("-").map(Number);
   const utcDate = new Date(Date.UTC(y, m - 1, d));
   const dayOfWeek = utcDate.getUTCDay();
@@ -49,7 +64,9 @@ function getJakartaPeriodKey(dateInput: string, period: RecapPeriod): string {
 export default function AdminPage() {
   const router = useRouter();
 
+  // State identitas admin, navigasi sidebar, filter grafik, dan data dashboard
   const [adminName, setAdminName] = useState<string>("Admin");
+  const [userId, setUserId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<AdminSection>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
   const [period, setPeriod] = useState<RecapPeriod>("day");
@@ -57,15 +74,20 @@ export default function AdminPage() {
   const [transactions, setTransactions] = useState<RawTransaction[]>([]);
   const [expenses, setExpenses] = useState<RawExpense[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  const [rawItems, setRawItems] = useState<RawTransactionItem[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Mengambil data transaksi, pengeluaran, produk, dan item transaksi dari Supabase
   const loadAdminData = useCallback(async () => {
     setLoading(true);
     try {
-      const [txRes, expRes, prodRes] = await Promise.all([
-        supabase.from("transactions").select("total_amount, payment_method, sold_at"),
+      const [txRes, expRes, prodRes, itemsRes] = await Promise.all([
+        supabase.from("transactions").select("id, total_amount, payment_method, sold_at"),
         supabase.from("expenses").select("category, amount, expense_date"),
         supabase.from("products").select("*").order("id", { ascending: true }),
+        supabase
+          .from("transaction_items")
+          .select("transaction_id, product_id, quantity, subtotal"),
       ]);
 
       if (!txRes.error && txRes.data) {
@@ -77,17 +99,24 @@ export default function AdminPage() {
       if (!prodRes.error && prodRes.data) {
         setProducts(prodRes.data as Product[]);
       }
+      if (!itemsRes.error && itemsRes.data) {
+        setRawItems(itemsRes.data as RawTransactionItem[]);
+      }
     } finally {
       setLoading(false);
     }
   }, []);
 
+  // Memuat identitas sesi dari sessionStorage dan mengambil data awal saat halaman dibuka
   useEffect(() => {
     const cachedName = sessionStorage.getItem("userName");
+    const cachedId = sessionStorage.getItem("userId");
     if (cachedName) setAdminName(cachedName);
+    if (cachedId) setUserId(cachedId);
     loadAdminData();
   }, [loadAdminData]);
 
+  // Mengagregasi pemasukan dan pengeluaran per periode untuk KPI, grafik, dan tabel rekap
   const recapRows: RecapRow[] = useMemo(() => {
     const map = new Map<string, RecapRow>();
 
@@ -135,6 +164,7 @@ export default function AdminPage() {
       .sort((a, b) => b.periode.localeCompare(a.periode));
   }, [transactions, expenses, period]);
 
+  // Menghitung jumlah transaksi dan nominal berdasarkan metode pembayaran
   const paymentStats: PaymentStatItem[] = useMemo(() => {
     const statsMap = new Map<string, { count: number; amount: number }>([
       ["tunai", { count: 0, amount: 0 }],
@@ -175,6 +205,39 @@ export default function AdminPage() {
     ];
   }, [transactions]);
 
+  // Mengambil data penjualan kasir murni dari tabel `transaction_items`, `transactions`, dan `products`
+  const topProductEntries: TopProductSaleEntry[] = useMemo(() => {
+    const productNameMap = new Map<number, string>();
+    for (const p of products) {
+      productNameMap.set(Number(p.id), p.name);
+    }
+
+    const txDateMap = new Map<number, string>();
+    for (const tx of transactions) {
+      if (typeof tx.id === "number" && tx.sold_at) {
+        txDateMap.set(tx.id, tx.sold_at);
+      }
+    }
+
+    const entries: TopProductSaleEntry[] = [];
+    for (const item of rawItems) {
+      const soldAt = txDateMap.get(Number(item.transaction_id));
+      if (!soldAt) continue;
+
+      const pid = Number(item.product_id);
+      entries.push({
+        productId: pid,
+        productName: productNameMap.get(pid) || `Varian #${pid}`,
+        soldAt,
+        quantity: Number(item.quantity) || 0,
+        subtotal: Number(item.subtotal) || 0,
+      });
+    }
+
+    return entries;
+  }, [rawItems, products, transactions]);
+
+  // Menghapus sesi lokal dan kembali ke halaman pemilihan akun
   const handleLogout = () => {
     sessionStorage.removeItem("userRole");
     sessionStorage.removeItem("userName");
@@ -182,6 +245,15 @@ export default function AdminPage() {
     router.push("/");
     router.refresh();
   };
+
+  const headerTitle =
+    activeSection === "overview"
+      ? "Ringkasan & Grafik"
+      : activeSection === "recap"
+      ? "Tabel Rekap Keuangan"
+      : activeSection === "ledger"
+      ? "Catatan Harian"
+      : "Varian Es WatMel";
 
   return (
     <div className="min-h-screen flex bg-slate-50/90 text-slate-800">
@@ -196,6 +268,7 @@ export default function AdminPage() {
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
+        {/* Header atas halaman admin */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs border-b border-slate-200/80 print:hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -210,11 +283,7 @@ export default function AdminPage() {
 
               <div className="min-w-0">
                 <h1 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
-                  {activeSection === "overview"
-                    ? "Ringkasan & Grafik"
-                    : activeSection === "recap"
-                    ? "Tabel Rekap Keuangan"
-                    : "Varian Es WatMel"}
+                  {headerTitle}
                 </h1>
                 <p className="text-xs text-slate-500 truncate">Dashboard Admin Es WatMel</p>
               </div>
@@ -232,6 +301,7 @@ export default function AdminPage() {
           </div>
         </header>
 
+        {/* Konten utama sesuai menu sidebar yang dipilih */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
           {loading && transactions.length === 0 && expenses.length === 0 && products.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 gap-3">
@@ -240,6 +310,7 @@ export default function AdminPage() {
             </div>
           ) : activeSection === "overview" ? (
             <>
+              {/* Kontrol filter periode dan cetak laporan */}
               <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs">
@@ -281,8 +352,10 @@ export default function AdminPage() {
                 </button>
               </div>
 
+              {/* Ringkasan 4 kartu KPI */}
               <KpiCards rows={recapRows} />
 
+              {/* Pilihan mode grafik tren garis */}
               <div className="flex flex-wrap items-center gap-2 print:hidden">
                 {(
                   [
@@ -309,15 +382,25 @@ export default function AdminPage() {
                 })}
               </div>
 
+              {/* Grafik tren garis utama */}
               <TrendLineChart rows={recapRows} period={period} mode={trendMode} />
 
+              {/* Grid grafik bawah: metode pembayaran, arus kas, dan top products */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 <PaymentMethodChart items={paymentStats} />
                 <CashflowChart rows={recapRows} period={period} />
               </div>
+
+              <TopProductsChart
+                entries={topProductEntries}
+                catalogProducts={products}
+                maxProducts={6}
+              />
             </>
           ) : activeSection === "recap" ? (
             <RecapTable rows={recapRows} period={period} />
+          ) : activeSection === "ledger" ? (
+            <DailyLedgerManager userId={userId} onSuccess={loadAdminData} />
           ) : (
             <ProductManager products={products} onRefresh={loadAdminData} />
           )}
