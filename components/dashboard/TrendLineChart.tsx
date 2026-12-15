@@ -38,13 +38,13 @@ function DarkCalloutTooltip({ active, payload }: CustomTooltipProps) {
   const heading = payload[0]?.payload?.fullDateLabel || "";
 
   return (
-    <div className="rounded-xl bg-slate-900 text-white px-3.5 py-2.5 shadow-xl border border-slate-700/80 text-xs">
-      {heading && <p className="font-bold text-slate-100 mb-1.5">{heading}</p>}
-      <div className="space-y-1">
+    <div className="rounded-lg bg-slate-900 text-white px-3 py-2 shadow-lg border border-slate-700/80 text-[11px]">
+      {heading && <p className="font-bold text-slate-100 mb-1">{heading}</p>}
+      <div className="space-y-0.5">
         {payload.map((entry, idx) => (
-          <div key={idx} className="flex items-center gap-2">
+          <div key={idx} className="flex items-center gap-1.5">
             <span
-              className="w-1 h-3.5 rounded-full shrink-0"
+              className="w-1 h-3 rounded-full shrink-0"
               style={{ backgroundColor: entry.color || "#38bdf8" }}
             />
             <span className="text-slate-300">{entry.name}:</span>
@@ -84,34 +84,37 @@ export default function TrendLineChart({ rows, period, mode }: TrendLineChartPro
       : "Perbandingan Pendapatan & Pengeluaran";
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5">
-      <div className="mb-4">
-        <h3 className="text-sm sm:text-base font-bold text-slate-800">{titleText}</h3>
+    <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3.5">
+      <div className="mb-2 flex items-center justify-between">
+        <h3 className="text-xs sm:text-sm font-bold text-slate-800">{titleText}</h3>
       </div>
 
       {chartData.length === 0 ? (
-        <div className="h-72 flex items-center justify-center text-xs sm:text-sm text-slate-400 border border-dashed border-slate-200 rounded-xl">
+        <div className="h-48 flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">
           Belum ada data tren untuk ditampilkan pada periode ini.
         </div>
       ) : (
-        <div className="h-72 w-full">
+        <div className="h-48 sm:h-52 w-full">
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={chartData} margin={{ top: 12, right: 20, left: 6, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="4 4" stroke="#e2e8f0" />
+            <LineChart data={chartData} margin={{ top: 8, right: 14, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
               <XAxis
                 dataKey="label"
-                tick={{ fontSize: 11, fill: "#64748b" }}
+                tick={{ fontSize: 10, fill: "#64748b" }}
                 axisLine={{ stroke: "#cbd5e1" }}
                 tickLine={false}
               />
               <YAxis
-                tick={{ fontSize: 11, fill: "#64748b" }}
+                width={52}
+                tick={{ fontSize: 10, fill: "#64748b" }}
                 axisLine={false}
                 tickLine={false}
                 tickFormatter={(val) => new Intl.NumberFormat("id-ID").format(Number(val) || 0)}
               />
               <Tooltip content={<DarkCalloutTooltip />} />
-              {mode === "perbandingan" && <Legend wrapperStyle={{ fontSize: "12px" }} />}
+              {mode === "perbandingan" && (
+                <Legend wrapperStyle={{ fontSize: "11px", paddingTop: "2px" }} />
+              )}
 
               {(mode === "pendapatan" || mode === "perbandingan") && (
                 <Line
@@ -120,8 +123,8 @@ export default function TrendLineChart({ rows, period, mode }: TrendLineChartPro
                   name="Pendapatan"
                   stroke="#3b82f6"
                   strokeWidth={2}
-                  dot={{ r: 3.5, fill: "#ffffff", stroke: "#3b82f6", strokeWidth: 2 }}
-                  activeDot={{ r: 5, fill: "#3b82f6", stroke: "#ffffff", strokeWidth: 2 }}
+                  dot={{ r: 2.5, fill: "#ffffff", stroke: "#3b82f6", strokeWidth: 1.75 }}
+                  activeDot={{ r: 4, fill: "#3b82f6", stroke: "#ffffff", strokeWidth: 1.75 }}
                 />
               )}
 
@@ -132,8 +135,8 @@ export default function TrendLineChart({ rows, period, mode }: TrendLineChartPro
                   name="Pengeluaran"
                   stroke="#ef4444"
                   strokeWidth={2}
-                  dot={{ r: 3.5, fill: "#ffffff", stroke: "#ef4444", strokeWidth: 2 }}
-                  activeDot={{ r: 5, fill: "#ef4444", stroke: "#ffffff", strokeWidth: 2 }}
+                  dot={{ r: 2.5, fill: "#ffffff", stroke: "#ef4444", strokeWidth: 1.75 }}
+                  activeDot={{ r: 4, fill: "#ef4444", stroke: "#ffffff", strokeWidth: 1.75 }}
                 />
               )}
             </LineChart>

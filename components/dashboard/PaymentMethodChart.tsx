@@ -1,7 +1,6 @@
 "use client";
 
 import React from "react";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { formatRupiah } from "@/lib/formatters";
 
 export interface PaymentStatItem {
@@ -9,88 +8,95 @@ export interface PaymentStatItem {
   label: string;
   count: number;
   amount: number;
-  color: string;
+  pct?: number;
+  color?: string;
 }
 
 interface PaymentMethodChartProps {
   items: PaymentStatItem[];
 }
 
+const DOT_COLORS: Record<string, string> = {
+  tunai: "bg-emerald-500",
+  qris: "bg-amber-500",
+  transfer: "bg-blue-600",
+};
+
+const HEX_COLORS: Record<string, string> = {
+  tunai: "#22c55e",
+  qris: "#f59e0b",
+  transfer: "#0ea5e9",
+};
+
 export default function PaymentMethodChart({ items }: PaymentMethodChartProps) {
-  const totalCount = items.reduce((sum, item) => sum + item.count, 0);
-  const activeSlices = items.filter((item) => item.count > 0);
+  const totalTx = items.reduce((sum, it) => sum + (Number(it.count) || 0), 0);
+
+  let acc = 0;
+  const segments = items.map((it) => {
+    const computedPct =
+      typeof it.pct === "number"
+        ? Math.max(0, it.pct)
+        : totalTx > 0
+        ? ((Number(it.count) || 0) / totalTx) * 100
+        : 0;
+    const start = acc;
+    acc = Math.min(100, acc + computedPct);
+    return {
+      ...it,
+      pct: computedPct,
+      color: it.color || HEX_COLORS[it.method.toLowerCase()] || "#64748b",
+      start,
+      end: acc,
+    };
+  });
+
+  const donutStyle = {
+    background:
+      segments.length > 0 && acc > 0
+        ? `conic-gradient(${segments
+            .map((s) => `${s.color} ${s.start}% ${s.end}%`)
+            .join(", ")}, #f1f5f9 ${acc}% 100%)`
+        : "#f1f5f9",
+  };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-5 flex flex-col justify-between">
-      <div className="mb-3">
-        <h3 className="text-sm sm:text-base font-bold text-slate-800">Metode Pembayaran</h3>
+    <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-2xs flex flex-col justify-center h-full">
+      <div className="flex items-center justify-center gap-4 py-0.5">
+        <div
+          className="w-24 h-24 sm:w-28 sm:h-28 rounded-full shrink-0 flex items-center justify-center"
+          style={donutStyle}
+        >
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white flex flex-col items-center justify-center">
+            <span className="text-[10px] text-slate-400">Metode</span>
+            <span className="text-xs font-extrabold text-slate-800 tabular-nums">
+              {totalTx} tx
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-2 min-w-0">
+          {segments.map((row) => (
+            <div key={row.method} className="space-y-0.5">
+              <div className="flex items-center justify-between gap-2.5 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      DOT_COLORS[row.method.toLowerCase()] || "bg-slate-400"
+                    }`}
+                  />
+                  <span>{row.label}</span>
+                </span>
+                <span className="font-bold text-slate-800 tabular-nums">
+                  {row.count} ({row.pct.toFixed(1).replace(".", ",")}%)
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 pl-3.5 tabular-nums">
+                {formatRupiah(Number(row.amount) || 0)}
+              </p>
+            </div>
+          ))}
+        </div>
       </div>
-
-      {totalCount === 0 ? (
-        <div className="h-60 flex items-center justify-center text-xs sm:text-sm text-slate-400 border border-dashed border-slate-200 rounded-xl">
-          Belum ada data transaksi pembayaran.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center my-auto">
-          <div className="sm:col-span-6 h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={activeSlices}
-                  dataKey="count"
-                  nameKey="label"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={52}
-                  outerRadius={84}
-                  strokeWidth={0}
-                >
-                  {activeSlices.map((entry) => (
-                    <Cell key={entry.method} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  formatter={(value) => {
-                    const countVal = Number(value) || 0;
-                    const pct =
-                      totalCount > 0 ? ((countVal / totalCount) * 100).toFixed(2) : "0.00";
-                    return [`${countVal} (${pct.replace(".", ",")}%)`, "Transaksi"];
-                  }}
-                  contentStyle={{
-                    borderRadius: "10px",
-                    borderColor: "#e2e8f0",
-                    fontSize: "12px",
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="sm:col-span-6 space-y-3">
-            {items.map((item) => {
-              const pct =
-                totalCount > 0 ? ((item.count / totalCount) * 100).toFixed(2) : "0.00";
-              return (
-                <div key={item.method} className="flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: item.color }}
-                    />
-                    <span className="font-medium text-slate-700 truncate">{item.label}</span>
-                  </div>
-                  <div className="text-right shrink-0 tabular-nums">
-                    <span className="font-bold text-slate-900">
-                      {item.count} ({pct.replace(".", ",")}%)
-                    </span>
-                    <p className="text-[10px] text-slate-400">{formatRupiah(item.amount)}</p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,76 +1,95 @@
 "use client";
 
-import React from "react";
-import { Banknote, Receipt, ShoppingCart, Wallet } from "lucide-react";
+import React, { useMemo } from "react";
+import { CupSoda, Receipt, ShoppingCart, Wallet } from "lucide-react";
 import { formatRupiah } from "@/lib/formatters";
 import { RecapRow } from "@/lib/types";
 
 interface KpiCardsProps {
   rows: RecapRow[];
+  totalCups?: number;
 }
 
-export default function KpiCards({ rows }: KpiCardsProps) {
-  const totals = rows.reduce(
-    (acc, row) => {
-      acc.transaksi += Number(row.jumlah_transaksi) || 0;
-      acc.pendapatan += Number(row.pemasukan) || 0;
-      acc.pengeluaran += Number(row.total_pengeluaran) || 0;
-      return acc;
-    },
-    { transaksi: 0, pendapatan: 0, pengeluaran: 0 }
-  );
+export default function KpiCards({ rows, totalCups = 0 }: KpiCardsProps) {
+  const { totalTransactions, totalIncome, totalExpense, grossProfit } = useMemo(() => {
+    let txCount = 0;
+    let income = 0;
+    let expense = 0;
 
-  const labaKotor = totals.pendapatan - totals.pengeluaran;
+    for (const r of rows) {
+      txCount += Number(r.jumlah_transaksi) || 0;
+      income += Number(r.pemasukan) || 0;
+      expense += Number(r.total_pengeluaran) || 0;
+    }
+
+    return {
+      totalTransactions: txCount,
+      totalIncome: income,
+      totalExpense: expense,
+      grossProfit: income - expense,
+    };
+  }, [rows]);
 
   const cards = [
     {
-      title: "Total transaksi",
-      value: String(totals.transaksi),
+      label: "Total transaksi",
+      value: totalTransactions.toLocaleString("id-ID"),
       icon: ShoppingCart,
-      badgeClass: "bg-purple-100 text-purple-600",
-      valueClass: "text-purple-600",
+      iconBg: "bg-purple-50 text-purple-600",
+      valueColor: "text-purple-700",
     },
     {
-      title: "Total pendapatan",
-      value: formatRupiah(totals.pendapatan),
-      icon: Banknote,
-      badgeClass: "bg-sky-100 text-sky-600",
-      valueClass: "text-sky-600",
+      label: "Total cups",
+      value: `${Number(totalCups || 0).toLocaleString("id-ID")} cup`,
+      icon: CupSoda,
+      iconBg: "bg-amber-50 text-amber-600",
+      valueColor: "text-amber-700",
     },
     {
-      title: "Total pengeluaran",
-      value: formatRupiah(totals.pengeluaran),
-      icon: Receipt,
-      badgeClass: "bg-rose-100 text-rose-600",
-      valueClass: "text-rose-600",
-    },
-    {
-      title: "Laba kotor",
-      value: formatRupiah(labaKotor),
+      label: "Total pendapatan",
+      value: formatRupiah(totalIncome),
       icon: Wallet,
-      badgeClass: "bg-emerald-100 text-emerald-600",
-      valueClass: "text-emerald-600",
+      iconBg: "bg-sky-50 text-sky-600",
+      valueColor: "text-sky-700",
+    },
+    {
+      label: "Total pengeluaran",
+      value: formatRupiah(totalExpense),
+      icon: Receipt,
+      iconBg: "bg-rose-50 text-rose-600",
+      valueColor: "text-rose-600",
+    },
+    {
+      label: "Laba kotor",
+      value: formatRupiah(grossProfit),
+      icon: Wallet,
+      iconBg: "bg-emerald-50 text-emerald-600",
+      valueColor: grossProfit < 0 ? "text-rose-600" : "text-emerald-700",
     },
   ];
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2.5">
       {cards.map((card) => {
         const Icon = card.icon;
         return (
           <div
-            key={card.title}
-            className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4 sm:p-5 flex items-center gap-4"
+            key={card.label}
+            className="bg-white rounded-xl border border-slate-200/90 px-3 py-2.5 shadow-2xs flex items-center gap-2.5 min-w-0 hover:border-slate-300 transition"
           >
-            <div
-              className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${card.badgeClass}`}
+            <span
+              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${card.iconBg}`}
             >
-              <Icon className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-slate-500 truncate">{card.title}</p>
+              <Icon className="w-4 h-4" />
+            </span>
+
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-medium text-slate-500 leading-tight truncate">
+                {card.label}
+              </p>
               <p
-                className={`text-lg sm:text-xl font-extrabold tracking-tight mt-0.5 truncate ${card.valueClass}`}
+                className={`text-xs sm:text-sm font-extrabold tracking-tight tabular-nums leading-snug mt-0.5 truncate ${card.valueColor}`}
+                title={card.value}
               >
                 {card.value}
               </p>

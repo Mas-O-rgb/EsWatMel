@@ -12,7 +12,7 @@ import PaymentMethodChart, { PaymentStatItem } from "@/components/dashboard/Paym
 import CashflowChart from "@/components/dashboard/CashflowChart";
 import RecapTable from "@/components/dashboard/RecapTable";
 import ProductManager from "@/components/admin/ProductManager";
-import TopProductsChart, { TopProductSaleEntry } from "@/components/dashboard/TopProductsChart";
+import TopProductsChart, { TopProductsSaleEntry } from "@/components/dashboard/TopProductsChart";
 import DailyLedgerManager from "@/components/admin/DailyLedgerManager";
 
 // Tipe data mentah item transaksi dari tabel Supabase `transaction_items`
@@ -106,6 +106,20 @@ export default function AdminPage() {
       setLoading(false);
     }
   }, []);
+
+  const totalCups = useMemo(() => {
+    const validTxIds = new Set<number>();
+    for (const tx of transactions) {
+      if (typeof tx.id === "number") {
+        validTxIds.add(tx.id);
+      }
+    }
+
+    return rawItems.reduce((sum, item) => {
+      if (!validTxIds.has(Number(item.transaction_id))) return sum;
+      return sum + (Number(item.quantity) || 0);
+    }, 0);
+  }, [rawItems, transactions]);
 
   // Memuat identitas sesi dari sessionStorage dan mengambil data awal saat halaman dibuka
   useEffect(() => {
@@ -205,37 +219,29 @@ export default function AdminPage() {
     ];
   }, [transactions]);
 
-  // Mengambil data penjualan kasir murni dari tabel `transaction_items`, `transactions`, dan `products`
-  const topProductEntries: TopProductSaleEntry[] = useMemo(() => {
-    const productNameMap = new Map<number, string>();
-    for (const p of products) {
-      productNameMap.set(Number(p.id), p.name);
-    }
-
+  // Mengambil data penjualan kasir murni dari tabel `transaction_items` dan `transactions`
+  const topProductEntries: TopProductsSaleEntry[] = useMemo(() => {
     const txDateMap = new Map<number, string>();
     for (const tx of transactions) {
       if (typeof tx.id === "number" && tx.sold_at) {
-        txDateMap.set(tx.id, tx.sold_at);
+        txDateMap.set(tx.id, tx.sold_at.slice(0, 10));
       }
     }
 
-    const entries: TopProductSaleEntry[] = [];
+    const entries: TopProductsSaleEntry[] = [];
     for (const item of rawItems) {
-      const soldAt = txDateMap.get(Number(item.transaction_id));
-      if (!soldAt) continue;
+      const dateStr = txDateMap.get(Number(item.transaction_id));
+      if (!dateStr) continue;
 
-      const pid = Number(item.product_id);
       entries.push({
-        productId: pid,
-        productName: productNameMap.get(pid) || `Varian #${pid}`,
-        soldAt,
+        product_id: Number(item.product_id),
+        date: dateStr,
         quantity: Number(item.quantity) || 0,
-        subtotal: Number(item.subtotal) || 0,
       });
     }
 
     return entries;
-  }, [rawItems, products, transactions]);
+  }, [rawItems, transactions]);
 
   // Menghapus sesi lokal dan kembali ke halaman pemilihan akun
   const handleLogout = () => {
@@ -270,7 +276,7 @@ export default function AdminPage() {
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Header atas halaman admin */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs border-b border-slate-200/80 print:hidden">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
@@ -282,10 +288,10 @@ export default function AdminPage() {
               </button>
 
               <div className="min-w-0">
-                <h1 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
+                <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
                   {headerTitle}
                 </h1>
-                <p className="text-xs text-slate-500 truncate">Dashboard Admin Es WatMel</p>
+                <p className="text-[11px] text-slate-500 truncate">Dashboard Admin Es WatMel</p>
               </div>
             </div>
 
@@ -293,7 +299,7 @@ export default function AdminPage() {
               type="button"
               onClick={loadAdminData}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shrink-0"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               <span>Refresh</span>
@@ -302,7 +308,7 @@ export default function AdminPage() {
         </header>
 
         {/* Konten utama sesuai menu sidebar yang dipilih */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-5">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-3.5">
           {loading && transactions.length === 0 && expenses.length === 0 && products.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 gap-3">
               <Loader2 className="w-8 h-8 animate-spin text-rose-600" />
@@ -311,14 +317,14 @@ export default function AdminPage() {
           ) : activeSection === "overview" ? (
             <>
               {/* Kontrol filter periode dan cetak laporan */}
-              <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs">
+                  <div className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs">
                     <Calendar className="w-3.5 h-3.5 text-slate-500" />
                     <span>Filter periode</span>
                   </div>
 
-                  <div className="inline-flex rounded-xl bg-white border border-slate-200 p-1 shadow-2xs">
+                  <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5 shadow-2xs">
                     {(
                       [
                         { id: "day", label: "Harian" },
@@ -330,7 +336,7 @@ export default function AdminPage() {
                         key={tab.id}
                         type="button"
                         onClick={() => setPeriod(tab.id)}
-                        className={`px-3 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
                           period === tab.id
                             ? "bg-blue-600 text-white"
                             : "text-slate-600 hover:text-slate-900"
@@ -345,18 +351,18 @@ export default function AdminPage() {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Cetak Laporan</span>
                 </button>
               </div>
 
-              {/* Ringkasan 4 kartu KPI */}
-              <KpiCards rows={recapRows} />
+              {/* Ringkasan kartu KPI */}
+              <KpiCards rows={recapRows} totalCups={totalCups} />
 
               {/* Pilihan mode grafik tren garis */}
-              <div className="flex flex-wrap items-center gap-2 print:hidden">
+              <div className="flex flex-wrap items-center gap-1.5 print:hidden">
                 {(
                   [
                     { id: "pendapatan", label: "Pendapatan" },
@@ -370,7 +376,7 @@ export default function AdminPage() {
                       key={modeItem.id}
                       type="button"
                       onClick={() => setTrendMode(modeItem.id)}
-                      className={`px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                         active
                           ? "bg-blue-600 text-white shadow-2xs"
                           : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
@@ -386,7 +392,7 @@ export default function AdminPage() {
               <TrendLineChart rows={recapRows} period={period} mode={trendMode} />
 
               {/* Grid grafik bawah: metode pembayaran, arus kas, dan top products */}
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
                 <PaymentMethodChart items={paymentStats} />
                 <CashflowChart rows={recapRows} period={period} />
               </div>

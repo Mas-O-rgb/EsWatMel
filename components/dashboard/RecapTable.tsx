@@ -19,13 +19,8 @@ export default function RecapTable({
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [itemsPerPage, setItemsPerPage] = useState<number>(pageSize);
 
-  // Hitung total halaman berdasarkan jumlah data dan batas baris per halaman
   const totalPages = Math.max(1, Math.ceil(rows.length / itemsPerPage));
-
-  // Pastikan halaman aktif tetap valid saat filter periode atau jumlah baris berubah
   const safePage = Math.min(currentPage, totalPages);
-
-  // Indeks awal halaman aktif (dipakai untuk memotong data & menghitung nomor urut)
   const startIdx = (safePage - 1) * itemsPerPage;
 
   useEffect(() => {
@@ -40,7 +35,6 @@ export default function RecapTable({
     [rows, period]
   );
 
-  // Potong baris yang ditampilkan sesuai halaman aktif
   const paginatedRows = useMemo(() => {
     return rows.slice(startIdx, startIdx + itemsPerPage);
   }, [rows, startIdx, itemsPerPage]);
@@ -49,45 +43,43 @@ export default function RecapTable({
   const endItem = Math.min(safePage * itemsPerPage, rows.length);
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
+    <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs overflow-hidden text-xs">
       {/* Header tabel + indikator halaman di pojok kanan */}
-      <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+      <div className="px-4 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm sm:text-base font-bold text-slate-800">
+          <h3 className="text-xs sm:text-sm font-bold text-slate-800">
             Tabel Rekap Keuangan (
             {period === "day" ? "Harian" : period === "week" ? "Mingguan" : "Bulanan"})
           </h3>
-          <p className="text-xs text-slate-500">
-            Rincian pemasukan, pengeluaran bahan harian, perlengkapan, laba kotor, dan tren.
+          <p className="text-[11px] text-slate-500">
+            Pemasukan, pengeluaran bahan harian, perlengkapan, laba kotor, dan tren.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
-          <span className="inline-flex items-center rounded-lg bg-slate-100 px-2.5 py-1 font-semibold text-slate-700 tabular-nums">
-            Halaman {safePage} / {totalPages}
-          </span>
-        </div>
+        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 tabular-nums">
+          Hal {safePage} / {totalPages}
+        </span>
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full text-left border-collapse text-xs sm:text-sm">
+        <table className="w-full text-left border-collapse text-xs">
           <thead>
-            <tr className="bg-slate-50 border-b border-slate-200/80 text-slate-600 font-semibold">
-              <th className="py-3 px-4 w-14">No</th>
-              <th className="py-3 px-4">Periode</th>
-              <th className="py-3 px-4 text-right">Transaksi</th>
-              <th className="py-3 px-4 text-right">Pemasukan</th>
-              <th className="py-3 px-4 text-right">Bahan Harian</th>
-              <th className="py-3 px-4 text-right">Perlengkapan</th>
-              <th className="py-3 px-4 text-right">Total Keluar</th>
-              <th className="py-3 px-4 text-right">Laba Kotor</th>
-              <th className="py-3 px-4 text-right">Tren</th>
+            <tr className="bg-slate-50 border-b border-slate-200/80 text-slate-600 font-semibold text-[11px]">
+              <th className="py-2 px-3 w-11">No</th>
+              <th className="py-2 px-3">Periode</th>
+              <th className="py-2 px-3 text-right">Tx</th>
+              <th className="py-2 px-3 text-right">Pemasukan</th>
+              <th className="py-2 px-3 text-right">Bahan Harian</th>
+              <th className="py-2 px-3 text-right">Perlengkapan</th>
+              <th className="py-2 px-3 text-right">Total Keluar</th>
+              <th className="py-2 px-3 text-right">Laba Kotor</th>
+              <th className="py-2 px-3 text-right">Tren</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {paginatedRows.length === 0 ? (
               <tr>
-                <td colSpan={9} className="py-8 text-center text-slate-400">
+                <td colSpan={9} className="py-6 text-center text-slate-400">
                   Belum ada data rekap untuk periode ini.
                 </td>
               </tr>
@@ -99,44 +91,44 @@ export default function RecapTable({
 
                 return (
                   <tr key={row.periode} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-4 text-slate-500 font-medium tabular-nums">
+                    <td className="py-2 px-3 text-slate-500 font-medium tabular-nums">
                       {rowNumber}
                     </td>
-                    <td className="py-3 px-4 font-semibold text-slate-800 whitespace-nowrap">
+                    <td className="py-2 px-3 font-semibold text-slate-800 whitespace-nowrap">
                       {buildTrendData([row], period)[0]?.label || row.periode}
                     </td>
-                    <td className="py-3 px-4 text-right text-slate-600 tabular-nums">
+                    <td className="py-2 px-3 text-right text-slate-600 tabular-nums">
                       {row.jumlah_transaksi}
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold text-rose-600 whitespace-nowrap tabular-nums">
+                    <td className="py-2 px-3 text-right font-semibold text-rose-600 whitespace-nowrap tabular-nums">
                       {formatRupiah(Number(row.pemasukan))}
                     </td>
-                    <td className="py-3 px-4 text-right text-emerald-700 whitespace-nowrap tabular-nums">
+                    <td className="py-2 px-3 text-right text-emerald-700 whitespace-nowrap tabular-nums">
                       {formatRupiah(Number(row.pengeluaran_bahan_harian))}
                     </td>
-                    <td className="py-3 px-4 text-right text-amber-700 whitespace-nowrap tabular-nums">
+                    <td className="py-2 px-3 text-right text-amber-700 whitespace-nowrap tabular-nums">
                       {formatRupiah(Number(row.pengeluaran_perlengkapan))}
                     </td>
-                    <td className="py-3 px-4 text-right font-medium text-slate-700 whitespace-nowrap tabular-nums">
+                    <td className="py-2 px-3 text-right font-medium text-slate-700 whitespace-nowrap tabular-nums">
                       {formatRupiah(Number(row.total_pengeluaran))}
                     </td>
                     <td
-                      className={`py-3 px-4 text-right font-bold whitespace-nowrap tabular-nums ${
+                      className={`py-2 px-3 text-right font-bold whitespace-nowrap tabular-nums ${
                         bersih >= 0 ? "text-emerald-600" : "text-rose-600"
                       }`}
                     >
                       {formatRupiah(bersih)}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap tabular-nums">
+                    <td className="py-2 px-3 text-right whitespace-nowrap tabular-nums">
                       {delta === 0 ? (
-                        <span className="text-xs text-slate-400">-</span>
+                        <span className="text-[11px] text-slate-400">-</span>
                       ) : delta > 0 ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600">
-                          <TrendingUp className="w-3.5 h-3.5" />+{formatRupiah(delta)}
+                        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-emerald-600">
+                          <TrendingUp className="w-3 h-3" />+{formatRupiah(delta)}
                         </span>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600">
-                          <TrendingDown className="w-3.5 h-3.5" />
+                        <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-rose-600">
+                          <TrendingDown className="w-3 h-3" />
                           {formatRupiah(delta)}
                         </span>
                       )}
@@ -151,22 +143,21 @@ export default function RecapTable({
 
       {/* Footer kontrol navigasi halaman */}
       {rows.length > 0 && (
-        <div className="px-5 py-3.5 border-t border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-          <div className="flex items-center gap-3">
+        <div className="px-4 py-2 border-t border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+          <div className="flex items-center gap-2.5">
             <span>
-              Menampilkan{" "}
               <strong className="text-slate-800">
                 {startItem}–{endItem}
               </strong>{" "}
-              dari <strong className="text-slate-800">{rows.length}</strong> data
+              dari <strong className="text-slate-800">{rows.length}</strong>
             </span>
 
-            <label className="inline-flex items-center gap-1.5">
+            <label className="inline-flex items-center gap-1">
               <span className="text-slate-500">Baris:</span>
               <select
                 value={itemsPerPage}
                 onChange={(e) => setItemsPerPage(Number(e.target.value))}
-                className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
+                className="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 focus:outline-none focus:border-blue-500 cursor-pointer"
               >
                 {[10, 15, 25, 50].map((size) => (
                   <option key={size} value={size}>
@@ -177,29 +168,29 @@ export default function RecapTable({
             </label>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
               disabled={safePage <= 1}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
             >
-              <ChevronLeft className="w-3.5 h-3.5" />
-              <span>Sebelumnya</span>
+              <ChevronLeft className="w-3 h-3" />
+              <span>Prev</span>
             </button>
 
-            <span className="px-2.5 py-1.5 font-bold text-slate-800 tabular-nums">
-              {safePage} / {totalPages}
+            <span className="px-1.5 font-bold text-slate-800 tabular-nums">
+              {safePage}/{totalPages}
             </span>
 
             <button
               type="button"
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
               disabled={safePage >= totalPages}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
             >
-              <span>Berikutnya</span>
-              <ChevronRight className="w-3.5 h-3.5" />
+              <span>Next</span>
+              <ChevronRight className="w-3 h-3" />
             </button>
           </div>
         </div>

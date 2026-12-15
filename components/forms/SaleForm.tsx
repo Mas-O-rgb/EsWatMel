@@ -126,36 +126,27 @@ export default function SaleForm({
   }, [activeProducts, quantities]);
 
   const handleCheckout = async () => {
-    if (submitting) return;
-
-    if (selectedItems.length === 0) {
-      setToast({
-        type: "error",
-        title: "Keranjang masih kosong",
-        subtitle: "Pilih minimal 1 varian Es WatMel terlebih dahulu.",
-      });
-      return;
-    }
-
+    if (submitting || selectedItems.length === 0) return;
     setSubmitting(true);
+
     try {
-      const { data: createdTx, error: txError } = await supabase
+      const { data: txData, error: txError } = await supabase
         .from("transactions")
         .insert({
-          created_by: userId,
-          payment_method: paymentMethod,
           total_amount: subtotalAmount,
+          payment_method: paymentMethod,
           note: note.trim() || null,
+          created_by: userId ?? null,
         })
         .select("id")
         .single();
 
-      if (txError || !createdTx) {
-        throw new Error(txError?.message || "Gagal menyimpan transaksi utama.");
+      if (txError || !txData) {
+        throw new Error(txError?.message || "Gagal membuat transaksi.");
       }
 
       const itemsPayload = selectedItems.map((item) => ({
-        transaction_id: createdTx.id,
+        transaction_id: txData.id,
         product_id: item.product_id,
         quantity: item.quantity,
         unit_price: item.unit_price,
@@ -167,25 +158,23 @@ export default function SaleForm({
         .insert(itemsPayload);
 
       if (itemsError) {
-        throw new Error(itemsError.message || "Gagal menyimpan item transaksi.");
+        throw new Error(itemsError.message);
       }
 
       setQuantities({});
       setNote("");
-      setPaymentMethod("tunai");
       setMobileCartOpen(false);
       setToast({
         type: "success",
-        title: "Pembayaran berhasil dicatat",
+        title: "Pembayaran berhasil diproses",
         subtitle: `${totalCups} cup • ${formatRupiah(subtotalAmount)}`,
       });
-
       onSuccess?.();
     } catch (err) {
       setToast({
         type: "error",
         title: "Gagal memproses pembayaran",
-        subtitle: err instanceof Error ? err.message : "Terjadi kesalahan.",
+        subtitle: err instanceof Error ? err.message : "Terjadi kesalahan saat menyimpan transaksi.",
       });
     } finally {
       setSubmitting(false);
