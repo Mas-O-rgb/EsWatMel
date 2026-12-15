@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { formatPeriodLabel, formatRupiah } from "@/lib/formatters";
 import { RecapPeriod, RecapRow } from "@/lib/types";
 
@@ -10,6 +10,8 @@ interface CashflowChartProps {
 }
 
 export default function CashflowChart({ rows, period }: CashflowChartProps) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+
   const { points, maxVal } = useMemo(() => {
     const ordered = [...rows]
       .sort((a, b) => a.periode.localeCompare(b.periode))
@@ -37,15 +39,48 @@ export default function CashflowChart({ rows, period }: CashflowChartProps) {
     };
   }, [rows, period]);
 
+  const activePoint = useMemo(() => {
+    if (points.length === 0) return null;
+    if (selectedKey) {
+      const found = points.find((p) => p.key === selectedKey);
+      if (found) return found;
+    }
+    return points[points.length - 1];
+  }, [points, selectedKey]);
+
+  const handleSelectPoint = (key: string) => {
+    setSelectedKey((prev) => (prev === key ? null : key));
+  };
+
   return (
     <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-2xs space-y-2 h-full flex flex-col justify-between">
-      <div>
-        <h3 className="text-xs sm:text-sm font-bold text-slate-900">
-          Perbandingan arus kas berdasarkan periode yang dipilih.
-        </h3>
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <h3 className="text-xs sm:text-sm font-bold text-slate-900">
+            Perbandingan arus kas berdasarkan periode yang dipilih.
+          </h3>
+          <p className="text-[11px] text-slate-400">
+            Sentuh batang di HP/tablet untuk melihat detail
+          </p>
+        </div>
       </div>
 
-      <div className="h-32 sm:h-36 flex items-end gap-1.5 pt-3 border-b border-slate-100 pb-1 overflow-x-auto">
+      {/* Bar detail aktif yang mudah dibaca di layar sentuh */}
+      {activePoint && (
+        <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <span className="font-bold text-slate-800 truncate">{activePoint.fullLabel}</span>
+          <div className="flex items-center gap-3 tabular-nums">
+            <span className="font-semibold text-rose-600">
+              Masuk: {formatRupiah(activePoint.inc)}
+            </span>
+            <span className="font-semibold text-emerald-700">
+              Keluar: {formatRupiah(activePoint.exp)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div className="h-32 sm:h-36 flex items-end gap-1.5 pt-2 border-b border-slate-100 pb-1 overflow-x-auto">
         {points.length === 0 ? (
           <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
             Belum ada data arus kas.
@@ -54,27 +89,40 @@ export default function CashflowChart({ rows, period }: CashflowChartProps) {
           points.map((pt) => {
             const incPct = Math.max(2, Math.round((pt.inc / maxVal) * 100));
             const expPct = Math.max(2, Math.round((pt.exp / maxVal) * 100));
+            const isSelected = activePoint?.key === pt.key;
 
             return (
-              <div
+              <button
                 key={pt.key}
+                type="button"
+                onClick={() => handleSelectPoint(pt.key)}
                 title={`${pt.fullLabel}\nPemasukan: ${formatRupiah(pt.inc)}\nPengeluaran: ${formatRupiah(pt.exp)}`}
-                className="flex-1 min-w-5 h-full flex flex-col justify-end items-center gap-1"
+                className={`flex-1 min-w-6 h-full flex flex-col justify-end items-center gap-1 rounded-md px-0.5 transition cursor-pointer touch-manipulation ${
+                  isSelected ? "bg-slate-100/90 ring-1 ring-slate-300" : "hover:bg-slate-50"
+                }`}
               >
                 <div className="w-full h-24 flex items-end justify-center gap-0.5">
                   <div
-                    className="w-2 rounded-t-xs bg-rose-500/90 transition-all"
+                    className={`w-2 rounded-t-xs transition-all ${
+                      isSelected ? "bg-rose-600" : "bg-rose-500/85"
+                    }`}
                     style={{ height: `${incPct}%` }}
                   />
                   <div
-                    className="w-2 rounded-t-xs bg-emerald-500/90 transition-all"
+                    className={`w-2 rounded-t-xs transition-all ${
+                      isSelected ? "bg-emerald-600" : "bg-emerald-500/85"
+                    }`}
                     style={{ height: `${expPct}%` }}
                   />
                 </div>
-                <span className="text-[10px] text-slate-400 truncate w-full text-center tabular-nums">
+                <span
+                  className={`text-[10px] truncate w-full text-center tabular-nums ${
+                    isSelected ? "font-bold text-slate-900" : "text-slate-400"
+                  }`}
+                >
                   {pt.label}
                 </span>
-              </div>
+              </button>
             );
           })
         )}
