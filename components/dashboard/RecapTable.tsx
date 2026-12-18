@@ -49,7 +49,7 @@ export default function RecapTable({
         <div>
           <h3 className="text-xs sm:text-sm font-bold text-slate-800">
             Tabel Rekap Keuangan (
-            {period === "day" ? "Harian" : period === "week" ? "Mingguan" : "Bulanan"})
+            {period === "daily" ? "Harian" : period === "weekly" ? "Mingguan" : "Bulanan"})
           </h3>
           <p className="text-[11px] text-slate-500">
             Pemasukan, pengeluaran bahan harian, perlengkapan, laba kotor, dan tren.
