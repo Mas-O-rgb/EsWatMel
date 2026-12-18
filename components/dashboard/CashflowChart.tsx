@@ -10,8 +10,10 @@ interface CashflowChartProps {
 }
 
 export default function CashflowChart({ rows, period }: CashflowChartProps) {
+  // Menyimpan kunci periode yang disentuh/diklik pengguna untuk detail bar
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
+  // Ambil maksimal 14 periode terakhir dan hitung nilai puncak untuk skala batang
   const { points, maxVal } = useMemo(() => {
     const ordered = [...rows]
       .sort((a, b) => a.periode.localeCompare(b.periode))
@@ -23,7 +25,7 @@ export default function CashflowChart({ rows, period }: CashflowChartProps) {
       const exp = Number(r.total_pengeluaran) || 0;
       peak = Math.max(peak, inc, exp);
       const fullLabel = formatPeriodLabel(r.periode, period);
-      const shortLabel = fullLabel.replace(/,\s*\d{4}$/, "").slice(0, 6);
+      const shortLabel = fullLabel.replace(/,\s*\d{4}$/, "");
       return {
         key: r.periode,
         label: shortLabel,
@@ -39,6 +41,7 @@ export default function CashflowChart({ rows, period }: CashflowChartProps) {
     };
   }, [rows, period]);
 
+  // Tentukan bar aktif: pilihan pengguna jika masih ada di data, atau bar paling akhir
   const activePoint = useMemo(() => {
     if (points.length === 0) return null;
     if (selectedKey) {

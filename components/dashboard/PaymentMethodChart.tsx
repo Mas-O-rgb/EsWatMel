@@ -63,13 +63,15 @@ export default function PaymentMethodChart({ items }: PaymentMethodChartProps) {
     <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-2xs flex flex-col justify-center h-full">
       <div className="flex items-center justify-center gap-4 py-0.5">
         <div
-          className="w-24 h-24 sm:w-28 sm:h-28 rounded-full shrink-0 flex items-center justify-center"
+          className="w-28 h-28 sm:w-32 sm:h-32 rounded-full shrink-0 flex items-center justify-center"
           style={donutStyle}
         >
-          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white flex flex-col items-center justify-center">
-            <span className="text-[10px] text-slate-400">Metode</span>
-            <span className="text-xs font-extrabold text-slate-800 tabular-nums">
-              {totalTx} tx
+          <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white px-2 flex flex-col items-center justify-center text-center leading-tight">
+            <span className="text-sm font-extrabold text-slate-800 tabular-nums mt-0.5">
+              {totalTx}
+            </span>
+            <span className="text-[9px] font-medium text-slate-500">
+              Transaksi
             </span>
           </div>
         </div>

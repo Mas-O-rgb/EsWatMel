@@ -11,10 +11,11 @@ import {
 
 import type { RecapPeriod, RecapRow as BaseRecapRow } from "@/lib/types";
 
-export type KpiPeriod = RecapPeriod;
-
+// Periode KPI mencakup harian, mingguan, bulanan, dan akumulasi seluruh transaksi ("all")
+export type KpiPeriod = RecapPeriod | "all";
 export type { RecapPeriod };
 
+// Tipe baris rekap yang mendukung alias properti dari halaman admin
 export type RecapRow = BaseRecapRow & {
   date?: string;
   day?: string;
@@ -25,26 +26,38 @@ export type RecapRow = BaseRecapRow & {
   expense?: number;
 };
 
+// Tipe item penjualan per transaksi untuk menghitung jumlah cup
 export interface DailySaleItem {
   transactionId?: number;
-  date: string; // ISO atau YYYY-MM-DD
+  date: string; // Format ISO atau YYYY-MM-DD
   quantity: number;
   amount?: number;
 }
 
 interface KpiCardsProps {
   rows: RecapRow[];
-  totalCups?: number;
   saleItems?: DailySaleItem[];
   period?: KpiPeriod;
+  /** Tanggal acuan filter (YYYY-MM-DD WIB). Jika kosong, otomatis pakai todayDate. */
+  selectedDate?: string;
+  /** Tanggal hari ini (YYYY-MM-DD WIB) yang di-inject dari client effect agar aman dari prerender. */
+  todayDate?: string;
   onPeriodChange?: (period: KpiPeriod) => void;
 }
 
 const TIME_ZONE = "Asia/Jakarta";
 
+// Mengubah Date atau string tanggal menjadi kunci tanggal WIB (YYYY-MM-DD)
 function toJakartaDateKey(input: string | Date): string {
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    // Jika sudah berformat YYYY-MM-DD, kembalikan langsung agar tidak bergeser zona waktu
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  }
+
   const d = typeof input === "string" ? new Date(input) : input;
   if (Number.isNaN(d.getTime())) return "";
+
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: TIME_ZONE,
     year: "numeric",
@@ -58,6 +71,7 @@ function toJakartaDateKey(input: string | Date): string {
   return `${y}-${m}-${day}`;
 }
 
+// Memformat kunci YYYY-MM-DD menjadi format tanggal Indonesia (mis. 18 Des 2026)
 function formatIndoDate(dateKey: string): string {
   const [y, m, d] = dateKey.split("-").map(Number);
   if (!y || !m || !d) return dateKey;
@@ -70,12 +84,14 @@ function formatIndoDate(dateKey: string): string {
   }).format(dt);
 }
 
+// Menggeser tanggal YYYY-MM-DD sejumlah hari tertentu (positif maju, negatif mundur)
 function shiftDateKey(baseKey: string, deltaDays: number): string {
   const [y, m, d] = baseKey.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0));
   return toJakartaDateKey(dt);
 }
 
+// Memformat angka menjadi mata uang Rupiah tanpa desimal
 function formatRupiah(value: number): string {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -88,35 +104,65 @@ export default function KpiCards({
   rows = [],
   saleItems = [],
   period = "daily",
+  selectedDate,
+  todayDate,
   onPeriodChange,
 }: KpiCardsProps) {
-  const { badgeLabel, dateLabel, subtitle, stats } = useMemo(() => {
-    const todayKey = toJakartaDateKey(new Date());
-    const [yearStr, monthStr] = todayKey.split("-");
-    const monthStartKey = `${yearStr}-${monthStr}-01`;
-    const weekStartKey = shiftDateKey(todayKey, -6);
+  const { badgeLabel, dateLabel, subtitle, isTodaySelected, stats } = useMemo(() => {
+    // Gunakan todayDate dari parent (hasil useEffect di client) agar tidak memanggil new Date() saat prerender
+    const todayKey =
+      todayDate && /^\d{4}-\d{2}-\d{2}$/.test(todayDate) ? todayDate : "";
 
-    let startKey = todayKey;
-    let endKey = todayKey;
+    // Pakai tanggal pilihan user jika valid, jika tidak fallback ke todayKey
+    const anchorKey =
+      selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
+        ? selectedDate
+        : todayKey;
+    const isToday = Boolean(todayKey && anchorKey === todayKey);
+
+    const [yearStr, monthStr] = anchorKey ? anchorKey.split("-") : ["", ""];
+    const monthStartKey = yearStr && monthStr ? `${yearStr}-${monthStr}-01` : "";
+    const weekStartKey = anchorKey ? shiftDateKey(anchorKey, -6) : "";
+
+    let startKey = anchorKey;
+    let endKey = anchorKey;
     let badge = "Per Hari";
-    let rangeLabel = `${formatIndoDate(todayKey)} (WIB)`;
-    let sub = "Khusus tanggal hari ini";
+    let rangeLabel = anchorKey ? `${formatIndoDate(anchorKey)} (WIB)` : "Memuat tanggal...";
+    let sub = !anchorKey
+      ? "Menyinkronkan zona waktu WIB"
+      : isToday
+      ? "Khusus tanggal hari ini"
+      : `Khusus tanggal ${formatIndoDate(anchorKey)}`;
 
-    if (period === "weekly") {
+    if (period === "all") {
+      // Mode "all": hitung seluruh transaksi & pengeluaran dari awal operasional tanpa batas tanggal
+      badge = "Semua Waktu";
+      rangeLabel = "Sejak awal penjualan";
+      sub = "Akumulasi seluruh transaksi";
+    } else if (period === "weekly") {
       startKey = weekStartKey;
-      endKey = todayKey;
+      endKey = anchorKey;
       badge = "Mingguan";
-      rangeLabel = `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)} (WIB)`;
-      sub = "7 hari terakhir";
+      rangeLabel =
+        startKey && endKey
+          ? `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)} (WIB)`
+          : "Memuat rentang mingguan...";
+      sub = isToday ? "7 hari terakhir" : "7 hari hingga tanggal dipilih";
     } else if (period === "monthly") {
       startKey = monthStartKey;
-      endKey = todayKey;
+      endKey = anchorKey;
       badge = "Bulanan";
-      rangeLabel = `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)} (WIB)`;
-      sub = "Akumulasi bulan berjalan";
+      rangeLabel =
+        startKey && endKey
+          ? `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)} (WIB)`
+          : "Memuat rentang bulanan...";
+      sub = isToday ? "Akumulasi bulan berjalan" : "Akumulasi hingga tanggal dipilih";
     }
 
+    // Cek apakah tanggal berada dalam rentang aktif (selalu true jika mode "all")
     const inRange = (dateStr: string) => {
+      if (period === "all") return true;
+      if (!startKey || !endKey) return false;
       const key = toJakartaDateKey(dateStr);
       return key !== "" && key >= startKey && key <= endKey;
     };
@@ -125,18 +171,25 @@ export default function KpiCards({
     let revenue = 0;
     let expense = 0;
 
+    // Akumulasi metrik transaksi, pendapatan, dan pengeluaran dari baris rekap
     for (const row of rows) {
       const rawDate = row.date ?? row.day ?? row.periodKey ?? row.label ?? "";
-      if (!rawDate || !inRange(rawDate)) continue;
+      if (period !== "all" && (!rawDate || !inRange(rawDate))) continue;
       transactions += Number(row.transactions) || 0;
       revenue += Number(row.revenue) || 0;
       expense += Number(row.expense) || 0;
     }
 
+    // Akumulasi total cup dari item penjualan pada rentang yang sama
     let cups = 0;
     for (const item of saleItems) {
-      if (!inRange(item.date)) continue;
+      if (period !== "all" && (!item.date || !inRange(item.date))) continue;
       cups += Number(item.quantity) || 0;
+    }
+
+    // Cegah cup nyangkut jika memang tidak ada transaksi di rentang tersebut
+    if (transactions === 0) {
+      cups = 0;
     }
 
     const profit = revenue - expense;
@@ -145,12 +198,22 @@ export default function KpiCards({
       badgeLabel: badge,
       dateLabel: rangeLabel,
       subtitle: sub,
+      isTodaySelected: isToday,
       stats: { transactions, cups, revenue, expense, profit },
     };
-  }, [rows, saleItems, period]);
+  }, [rows, saleItems, period, selectedDate, todayDate]);
 
+  // Label akhiran kartu mengikuti periode aktif
   const suffix =
-    period === "daily" ? "hari ini" : period === "weekly" ? "minggu ini" : "bulan ini";
+    period === "all"
+      ? "keseluruhan"
+      : period === "daily"
+      ? isTodaySelected
+        ? "hari ini"
+        : "tanggal ini"
+      : period === "weekly"
+      ? "minggu ini"
+      : "bulan ini";
 
   const cards = [
     {
@@ -192,6 +255,7 @@ export default function KpiCards({
 
   return (
     <section className="space-y-3">
+      {/* Baris informasi badge periode & rentang tanggal WIB */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center rounded-md bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white">
@@ -201,6 +265,7 @@ export default function KpiCards({
         </div>
 
         <div className="flex items-center gap-3">
+          {/* Toggle periode opsional (otomatis tersembunyi jika parent tidak mengirim onPeriodChange) */}
           {onPeriodChange && (
             <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
               {(
@@ -208,6 +273,7 @@ export default function KpiCards({
                   { id: "daily", label: "Harian" },
                   { id: "weekly", label: "Mingguan" },
                   { id: "monthly", label: "Bulanan" },
+                  { id: "all", label: "Semua" },
                 ] as const
               ).map((item) => (
                 <button
@@ -229,6 +295,7 @@ export default function KpiCards({
         </div>
       </div>
 
+      {/* Grid 5 kartu metrik KPI */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {cards.map((card) => {
           const Icon = card.icon;

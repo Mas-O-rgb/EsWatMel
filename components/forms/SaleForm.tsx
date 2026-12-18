@@ -17,7 +17,12 @@ import {
   X,
 } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
-import { formatRupiah } from "@/lib/formatters";
+import {
+  formatRupiah,
+  getCurrentWibTime,
+  getTodayWibDate,
+  toWibIsoString,
+} from "@/lib/formatters";
 import { PaymentMethod, Product } from "@/lib/types";
 
 interface SaleFormProps {
@@ -38,6 +43,16 @@ export default function SaleForm({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("tunai");
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  // Tanggal hari ini (WIB) untuk default & batas maksimal input (tidak boleh masa depan)
+  const todayWib = getTodayWibDate();
+
+  // Mode tanggal transaksi: "in_date" (hari ini) atau "backdate" (tanggal mundur)
+  const [dateMode, setDateMode] = useState<"in_date" | "backdate">("in_date");
+  const [soldDate, setSoldDate] = useState<string>(todayWib);
+  const [soldTime, setSoldTime] = useState<string>(getCurrentWibTime());
+
+  const isBackdated = dateMode === "backdate" && soldDate < todayWib;
 
   // Drawer/popup panel Item Dipilih khusus ukuran layar kecil (< lg)
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
@@ -130,6 +145,11 @@ export default function SaleForm({
     setSubmitting(true);
 
     try {
+      // Gunakan waktu WIB saat ini bila In Date, atau tanggal/jam pilihan bila Backdate
+      const effectiveDate = dateMode === "in_date" ? getTodayWibDate() : soldDate;
+      const effectiveTime = dateMode === "in_date" ? getCurrentWibTime() : soldTime;
+      const soldAtIso = toWibIsoString(effectiveDate, effectiveTime);
+
       const { data: txData, error: txError } = await supabase
         .from("transactions")
         .insert({
@@ -137,6 +157,7 @@ export default function SaleForm({
           payment_method: paymentMethod,
           note: note.trim() || null,
           created_by: userId ?? null,
+          sold_at: soldAtIso,
         })
         .select("id")
         .single();
@@ -163,6 +184,9 @@ export default function SaleForm({
 
       setQuantities({});
       setNote("");
+      setDateMode("in_date");
+      setSoldDate(getTodayWibDate());
+      setSoldTime(getCurrentWibTime());
       setMobileCartOpen(false);
       setToast({
         type: "success",
@@ -174,7 +198,10 @@ export default function SaleForm({
       setToast({
         type: "error",
         title: "Gagal memproses pembayaran",
-        subtitle: err instanceof Error ? err.message : "Terjadi kesalahan saat menyimpan transaksi.",
+        subtitle:
+          err instanceof Error
+            ? err.message
+            : "Terjadi kesalahan saat menyimpan transaksi.",
       });
     } finally {
       setSubmitting(false);
@@ -274,6 +301,73 @@ export default function SaleForm({
             {formatRupiah(subtotalAmount)}
           </span>
         </div>
+      </div>
+
+      {/* Pilihan mode tanggal: In Date (hari ini) atau Backdate (tanggal mundur) */}
+      <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-700">
+            Mode Tanggal Transaksi
+          </span>
+          {isBackdated && (
+            <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+              Backdate
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-slate-200/70 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setDateMode("in_date");
+              setSoldDate(todayWib);
+              setSoldTime(getCurrentWibTime());
+            }}
+            className={`rounded-md py-1.5 text-xs font-semibold transition cursor-pointer ${
+              dateMode === "in_date"
+                ? "bg-white text-slate-900 shadow-2xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            In Date (Hari ini)
+          </button>
+          <button
+            type="button"
+            onClick={() => setDateMode("backdate")}
+            className={`rounded-md py-1.5 text-xs font-semibold transition cursor-pointer ${
+              dateMode === "backdate"
+                ? "bg-amber-600 text-white shadow-2xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Backdate
+          </button>
+        </div>
+
+        {dateMode === "in_date" ? (
+          <p className="text-[11px] text-slate-500">
+            Otomatis tercatat sesuai tanggal & jam WIB saat checkout.
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+            <input
+              id="sale-date"
+              type="date"
+              max={todayWib}
+              value={soldDate}
+              onChange={(e) => setSoldDate(e.target.value || todayWib)}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+            />
+            <input
+              id="sale-time"
+              type="time"
+              value={soldTime}
+              onChange={(e) => setSoldTime(e.target.value || "12:00")}
+              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-800"
+            />
+          </div>
+        )}
       </div>
 
       {/* Pilihan metode pembayaran */}

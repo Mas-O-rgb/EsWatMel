@@ -81,3 +81,38 @@ export function buildTrendData(
     };
   });
 }
+
+// ============================================================================
+// Helper Tanggal & Waktu Operasional (WIB / Asia/Jakarta)
+// Dipakai oleh SaleForm & ExpenseForm agar fitur backdate selalu akurat
+// mengikuti zona waktu lokal dan tidak bergeser karena timezone server/browser.
+// ============================================================================
+
+/** Mengembalikan tanggal hari ini format YYYY-MM-DD sesuai zona waktu WIB */
+export function getTodayWibDate(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+/** Mengembalikan jam saat ini format HH:mm (24 jam) sesuai zona waktu WIB */
+export function getCurrentWibTime(): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Jakarta",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date());
+}
+
+/**
+ * Menggabungkan tanggal (YYYY-MM-DD) dan jam (HH:mm) lokal WIB (+07:00)
+ * menjadi ISO string UTC untuk disimpan ke kolom timestamptz Supabase (`sold_at`).
+ */
+export function toWibIsoString(dateStr: string, timeStr = "12:00"): string {
+  const safeTime = /^\d{2}:\d{2}$/.test(timeStr) ? `${timeStr}:00` : "12:00:00";
+  return new Date(`${dateStr}T${safeTime}+07:00`).toISOString();
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import {
   CartesianGrid,
   Legend,
@@ -32,6 +32,7 @@ interface CustomTooltipProps {
   }>;
 }
 
+// Tooltip gelap untuk menampilkan rincian nilai per periode
 function DarkCalloutTooltip({ active, payload }: CustomTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
 
@@ -59,15 +60,25 @@ function DarkCalloutTooltip({ active, payload }: CustomTooltipProps) {
 }
 
 export default function TrendLineChart({ rows, period, mode }: TrendLineChartProps) {
-  const chartData = [...rows]
-    .sort((a, b) => a.periode.localeCompare(b.periode))
-    .map((row) => ({
-      label: formatPeriodLabel(row.periode, period),
-      fullDateLabel: formatPeriodLabel(row.periode, "weekly"),
-      Pendapatan: Number(row.pemasukan) || 0,
-      Pengeluaran: Number(row.total_pengeluaran) || 0,
-    }));
+  // Urutkan data dari periode terlama ke terbaru dan samakan label dengan periode aktif
+  const chartData = useMemo(
+    () =>
+      [...rows]
+        .sort((a, b) => a.periode.localeCompare(b.periode))
+        .map((row) => {
+          const formatted = formatPeriodLabel(row.periode, period);
+          return {
+            periode: row.periode,
+            label: formatted,
+            fullDateLabel: formatted,
+            Pendapatan: Number(row.pemasukan) || 0,
+            Pengeluaran: Number(row.total_pengeluaran) || 0,
+          };
+        }),
+    [rows, period]
+  );
 
+  // Judul grafik menyesuaikan mode dan periode yang dipilih
   const titleText =
     mode === "pendapatan"
       ? period === "daily"

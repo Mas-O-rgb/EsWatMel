@@ -23,21 +23,29 @@ export default function RecapTable({
   const safePage = Math.min(currentPage, totalPages);
   const startIdx = (safePage - 1) * itemsPerPage;
 
+  // Reset ke halaman pertama saat periode atau jumlah baris per halaman berubah
   useEffect(() => {
     setCurrentPage(1);
   }, [period, itemsPerPage]);
 
-  const trendMap = useMemo(
-    () =>
-      new Map(
-        buildTrendData(rows, period).map((item) => [item.periode, item.deltaLaba])
-      ),
-    [rows, period]
-  );
+  // Bangun lookup selisih laba (tren) dan label periode sekali saja agar render tabel ringan
+  const { trendMap, labelMap } = useMemo(() => {
+    const built = buildTrendData(rows, period);
+    const nextTrend = new Map<string, number>();
+    const nextLabel = new Map<string, string>();
 
-  const paginatedRows = useMemo(() => {
-    return rows.slice(startIdx, startIdx + itemsPerPage);
-  }, [rows, startIdx, itemsPerPage]);
+    for (const item of built) {
+      nextTrend.set(item.periode, item.deltaLaba);
+      nextLabel.set(item.periode, item.label);
+    }
+
+    return { trendMap: nextTrend, labelMap: nextLabel };
+  }, [rows, period]);
+
+  const paginatedRows = useMemo(
+    () => rows.slice(startIdx, startIdx + itemsPerPage),
+    [rows, startIdx, itemsPerPage]
+  );
 
   const startItem = rows.length === 0 ? 0 : startIdx + 1;
   const endItem = Math.min(safePage * itemsPerPage, rows.length);
@@ -87,6 +95,7 @@ export default function RecapTable({
               paginatedRows.map((row, idx) => {
                 const bersih = Number(row.selisih_bersih) || 0;
                 const delta = trendMap.get(row.periode) ?? 0;
+                const periodLabel = labelMap.get(row.periode) || row.periode;
                 const rowNumber = startIdx + idx + 1;
 
                 return (
@@ -95,7 +104,7 @@ export default function RecapTable({
                       {rowNumber}
                     </td>
                     <td className="py-2 px-3 font-semibold text-slate-800 whitespace-nowrap">
-                      {buildTrendData([row], period)[0]?.label || row.periode}
+                      {periodLabel}
                     </td>
                     <td className="py-2 px-3 text-right text-slate-600 tabular-nums">
                       {row.jumlah_transaksi}
