@@ -63,22 +63,22 @@ export default function TrendLineChart({ rows, period, mode }: TrendLineChartPro
     .sort((a, b) => a.periode.localeCompare(b.periode))
     .map((row) => ({
       label: formatPeriodLabel(row.periode, period),
-      fullDateLabel: formatPeriodLabel(row.periode, "week"),
+      fullDateLabel: formatPeriodLabel(row.periode, "weekly"),
       Pendapatan: Number(row.pemasukan) || 0,
       Pengeluaran: Number(row.total_pengeluaran) || 0,
     }));
 
   const titleText =
     mode === "pendapatan"
-      ? period === "day"
+      ? period === "daily"
         ? "Pendapatan Harian"
-        : period === "week"
+        : period === "weekly"
         ? "Pendapatan Mingguan"
         : "Pendapatan Bulanan"
       : mode === "pengeluaran"
-      ? period === "day"
+      ? period === "daily"
         ? "Pengeluaran Harian"
-        : period === "week"
+        : period === "weekly"
         ? "Pengeluaran Mingguan"
         : "Pengeluaran Bulanan"
       : "Perbandingan Pendapatan & Pengeluaran";
