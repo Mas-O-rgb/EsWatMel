@@ -8,7 +8,7 @@ export type PaymentMethod = "tunai" | "qris" | "transfer";
 export type ExpenseCategory = "bahan_harian" | "perlengkapan";
 
 // Jenis periode rekap laporan keuangan dan penjualan
-export type RecapPeriod = "day" | "week" | "month";
+export type RecapPeriod = "daily" | "weekly" | "monthly";
 
 // Merepresentasikan baris data pada tabel public.profiles
 export interface Profile {

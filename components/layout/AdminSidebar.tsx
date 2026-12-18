@@ -2,10 +2,10 @@
 
 import React from "react";
 import {
+  ClipboardList,
   CupSoda,
-  LayoutDashboard,
+  LayoutGrid,
   LogOut,
-  ReceiptText,
   Store,
   Table2,
   X,
@@ -14,49 +14,49 @@ import {
 export type AdminSection = "overview" | "recap" | "products" | "ledger";
 
 interface AdminSidebarProps {
-  // Bagian aktif yang sedang dilihat admin
   activeSection: AdminSection;
-  // Mengubah bagian aktif saat menu diklik
   onSelectSection: (section: AdminSection) => void;
-  // Nama admin yang sedang login
   adminName: string;
-  // Status buka/tutup drawer sidebar di layar kecil (mobile/tablet)
   mobileOpen: boolean;
   onCloseMobile: () => void;
-  // Navigasi ke mode kasir & keluar sesi
   onGoToKasir: () => void;
   onLogout: () => void;
 }
 
-const MENU_ITEMS: {
+interface NavItem {
   id: AdminSection;
   label: string;
-  description: string;
+  subtitle: string;
   icon: React.ComponentType<{ className?: string }>;
-}[] = [
+  disabled?: boolean;
+}
+
+const NAV_ITEMS: NavItem[] = [
   {
     id: "overview",
     label: "Ringkasan & Grafik",
-    description: "KPI & grafik arus kas",
-    icon: LayoutDashboard,
+    subtitle: "KPI & grafik arus kas",
+    icon: LayoutGrid,
   },
   {
     id: "recap",
     label: "Tabel Rekap",
-    description: "Harian, mingguan, bulanan",
+    subtitle: "Harian, mingguan, bulanan",
     icon: Table2,
+    disabled: true,
   },
   {
     id: "products",
     label: "Varian Es WatMel",
-    description: "Atur menu & harga",
+    subtitle: "Atur menu & harga",
     icon: CupSoda,
   },
   {
     id: "ledger",
     label: "Catatan Harian",
-    description: "Pengeluaran & stok cup",
-    icon: ReceiptText,
+    subtitle: "Pengeluaran & stok cup",
+    icon: ClipboardList,
+    disabled: true,
   },
 ];
 
@@ -69,109 +69,120 @@ export default function AdminSidebar({
   onGoToKasir,
   onLogout,
 }: AdminSidebarProps) {
-  // Isi sidebar dipakai bersama untuk tampilan desktop (fixed/sticky) dan mobile (drawer)
-  const sidebarBody = (
-    <div className="flex h-full flex-col justify-between bg-white border-r border-slate-200/90">
-      <div className="p-5 space-y-6">
-        {/* Header brand di dalam sidebar */}
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
-              <CupSoda className="w-5 h-5" />
-            </span>
+  const handleSelect = (item: NavItem) => {
+    if (item.disabled) return;
+    onSelectSection(item.id);
+    onCloseMobile();
+  };
+
+  const renderContent = () => (
+    <div className="flex flex-col justify-between h-full bg-white border-r border-slate-200/90 p-4 select-none">
+      <div className="space-y-4">
+        {/* Brand header */}
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
+              <CupSoda className="w-4 h-4" />
+            </div>
             <div className="min-w-0">
               <p className="text-sm font-extrabold text-slate-900 truncate">Es WatMel</p>
               <p className="text-[11px] font-medium text-rose-600 truncate">Admin Panel</p>
             </div>
           </div>
 
-          {/* Tombol tutup hanya muncul di drawer mobile */}
           <button
             type="button"
             onClick={onCloseMobile}
-            aria-label="Tutup menu sidebar"
-            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            aria-label="Tutup sidebar"
+            className="lg:hidden p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Info akun admin aktif */}
-        <div className="rounded-xl bg-rose-50/70 border border-rose-100 px-3.5 py-2.5">
-          <p className="text-[11px] text-slate-500">Masuk sebagai</p>
-          <p className="text-xs font-bold text-slate-800 truncate">{adminName}</p>
-        </div>
+        {/* Daftar navigasi */}
+        <div className="space-y-1.5">
+          <nav className="space-y-1.5">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isDisabled = Boolean(item.disabled);
+              const isActive = !isDisabled && activeSection === item.id;
 
-        {/* Daftar menu navigasi admin */}
-        <nav aria-label="Menu Sidebar Admin" className="space-y-1.5">
-          <p className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-            Navigasi
-          </p>
-
-          {MENU_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeSection === item.id;
-
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  onSelectSection(item.id);
-                  onCloseMobile();
-                }}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition cursor-pointer ${
-                  isActive
-                    ? "bg-rose-600 text-white shadow-2xs"
-                    : "text-slate-700 hover:bg-slate-100/80"
-                }`}
-              >
-                <span
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                    isActive ? "bg-white/15 text-white" : "bg-slate-100 text-slate-600"
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={isDisabled}
+                  aria-disabled={isDisabled}
+                  onClick={() => handleSelect(item)}
+                  className={`w-full text-left rounded-xl px-3 py-2.5 border transition flex items-center gap-2.5 ${
+                    isDisabled
+                      ? "bg-slate-100/80 border-slate-200/70 text-slate-400 opacity-65 cursor-not-allowed"
+                      : isActive
+                      ? "bg-rose-600 border-rose-600 text-white shadow-2xs cursor-pointer"
+                      : "bg-white border-transparent text-slate-700 hover:bg-slate-50 hover:border-slate-200 cursor-pointer"
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs sm:text-sm font-bold truncate">{item.label}</p>
-                  <p
-                    className={`text-[11px] truncate ${
-                      isActive ? "text-rose-100" : "text-slate-500"
+                  <span
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                      isDisabled
+                        ? "bg-slate-200/80 text-slate-400"
+                        : isActive
+                        ? "bg-white/15 text-white"
+                        : "bg-slate-100 text-slate-600"
                     }`}
                   >
-                    {item.description}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </nav>
+                    <Icon className="w-4 h-4" />
+                  </span>
+
+                  <div className="min-w-0 flex-1">
+                    <p
+                      className={`text-xs font-bold truncate ${
+                        isDisabled
+                          ? "text-slate-400"
+                          : isActive
+                          ? "text-white"
+                          : "text-slate-800"
+                      }`}
+                    >
+                      {item.label}
+                    </p>
+                    <p
+                      className={`text-[11px] truncate ${
+                        isDisabled
+                          ? "text-slate-400/90"
+                          : isActive
+                          ? "text-rose-100"
+                          : "text-slate-400"
+                      }`}
+                    >
+                      {item.subtitle}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
       </div>
 
-      {/* Aksi bawah sidebar: Mode Kasir & Keluar */}
-      <div className="p-4 border-t border-slate-100 space-y-2">
+      {/* Tombol bawah: Buka Mode Kasir & Keluar */}
+      <div className="space-y-2 pt-3 border-t border-slate-100">
         <button
           type="button"
-          onClick={() => {
-            onCloseMobile();
-            onGoToKasir();
-          }}
-          className="w-full flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100/70 transition cursor-pointer"
+          onClick={onGoToKasir}
+          className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100/70 px-3 py-2 text-xs font-bold text-emerald-700 transition cursor-pointer"
         >
-          <Store className="w-4 h-4" />
+          <Store className="w-3.5 h-3.5" />
           <span>Buka Mode Kasir</span>
         </button>
 
         <button
           type="button"
-          onClick={() => {
-            onCloseMobile();
-            onLogout();
-          }}
-          className="w-full flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-3 py-2.5 text-xs font-semibold text-white hover:bg-slate-800 transition cursor-pointer"
+          onClick={onLogout}
+          className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 hover:bg-slate-800 px-3 py-2 text-xs font-bold text-white transition cursor-pointer"
         >
-          <LogOut className="w-4 h-4" />
+          <LogOut className="w-3.5 h-3.5" />
           <span>Keluar</span>
         </button>
       </div>
@@ -180,19 +191,17 @@ export default function AdminSidebar({
 
   return (
     <>
-      {/* Sidebar tetap/sticky di sisi kiri pada layar desktop (lg ke atas) */}
-      <aside className="hidden lg:block lg:w-64 lg:shrink-0">
-        <div className="sticky top-0 h-screen">{sidebarBody}</div>
+      <aside className="hidden lg:block w-60 shrink-0 sticky top-0 h-screen">
+        {renderContent()}
       </aside>
 
-      {/* Drawer overlay pada layar kecil/HP saat tombol hamburger ditekan */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div className="lg:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-2xs"
             onClick={onCloseMobile}
           />
-          <div className="relative z-10 w-72 max-w-[82vw] h-full">{sidebarBody}</div>
+          <div className="relative w-64 max-w-[80vw] h-full z-10">{renderContent()}</div>
         </div>
       )}
     </>

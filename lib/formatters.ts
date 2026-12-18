@@ -27,7 +27,7 @@ export function formatPeriodLabel(dateStr: string, period: RecapPeriod): string 
   const parsed = new Date(`${dateStr}T00:00:00+07:00`);
   if (Number.isNaN(parsed.getTime())) return dateStr;
 
-  if (period === "month") {
+  if (period === "monthly") {
     return new Intl.DateTimeFormat("id-ID", {
       month: "short",
       year: "numeric",
@@ -38,7 +38,7 @@ export function formatPeriodLabel(dateStr: string, period: RecapPeriod): string 
   return new Intl.DateTimeFormat("id-ID", {
     day: "2-digit",
     month: "short",
-    year: period === "week" ? "numeric" : undefined,
+    year: period === "weekly" ? "numeric" : undefined,
     timeZone: "Asia/Jakarta",
   }).format(parsed);
 }

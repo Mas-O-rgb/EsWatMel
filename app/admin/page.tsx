@@ -6,7 +6,7 @@ import { Calendar, Loader2, Menu, Printer, RefreshCw } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { Product, RecapPeriod, RecapRow } from "@/lib/types";
 import AdminSidebar, { AdminSection } from "@/components/layout/AdminSidebar";
-import KpiCards from "@/components/dashboard/KpiCards";
+import KpiCards, { DailySaleItem } from "@/components/dashboard/KpiCards";
 import TrendLineChart, { TrendMode } from "@/components/dashboard/TrendLineChart";
 import PaymentMethodChart, { PaymentStatItem } from "@/components/dashboard/PaymentMethodChart";
 import CashflowChart from "@/components/dashboard/CashflowChart";
@@ -49,8 +49,9 @@ function getJakartaPeriodKey(dateInput: string, period: RecapPeriod): string {
     day: "2-digit",
   }).format(dateObj);
 
-  if (period === "day") return jakartaStr;
-  if (period === "month") return `${jakartaStr.slice(0, 7)}-01`;
+  if (period === "daily") return jakartaStr;
+  if (period === "weekly") return `${jakartaStr.slice(0, 7)}-01`;
+  if (period === "monthly") return `${jakartaStr.slice(0, 31)}-01`;
 
   // Hitung tanggal hari Senin pada pekan yang sama
   const [y, m, d] = jakartaStr.split("-").map(Number);
@@ -69,7 +70,7 @@ export default function AdminPage() {
   const [userId, setUserId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<AdminSection>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
-  const [period, setPeriod] = useState<RecapPeriod>("day");
+  const [period, setPeriod] = useState<RecapPeriod>("daily");
   const [trendMode, setTrendMode] = useState<TrendMode>("pendapatan");
   const [transactions, setTransactions] = useState<RawTransaction[]>([]);
   const [expenses, setExpenses] = useState<RawExpense[]>([]);
@@ -237,6 +238,7 @@ export default function AdminPage() {
         product_id: Number(item.product_id),
         date: dateStr,
         quantity: Number(item.quantity) || 0,
+        txCount: 1,
       });
     }
 
@@ -260,6 +262,33 @@ export default function AdminPage() {
       : activeSection === "ledger"
       ? "Catatan Harian"
       : "Varian Es WatMel";
+
+    // Memetakan tiap item penjualan ke tanggal transaksi (sold_at) agar KpiCards bisa menghitung cup hari ini
+  const dailySaleItems: DailySaleItem[] = useMemo(() => {
+    // Sesuaikan nama state transaksi & item jika di file kamu bernama lain
+    const txMap = new Map<number, string>();
+    for (const tx of transactions ?? []) {
+      if (typeof tx.id === "number" && tx.sold_at) {
+        txMap.set(tx.id, tx.sold_at);
+      }
+    }
+
+    const list: DailySaleItem[] = [];
+    for (const item of rawItems ?? []) {
+      const txId = Number(item.transaction_id);
+      const soldAt = txMap.get(txId);
+      if (!soldAt) continue;
+
+      list.push({
+        transactionId: txId,
+        date: soldAt,
+        quantity: Number(item.quantity) || 0,
+        amount: Number(item.subtotal) || 0,
+      });
+    }
+
+    return list;
+  }, [transactions, rawItems]);
 
   return (
     <div className="min-h-screen flex bg-slate-50/90 text-slate-800">
@@ -308,7 +337,7 @@ export default function AdminPage() {
         </header>
 
         {/* Konten utama sesuai menu sidebar yang dipilih */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-3.5">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-3.5 bg-white">
           {loading && transactions.length === 0 && expenses.length === 0 && products.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 gap-3">
               <Loader2 className="w-8 h-8 animate-spin text-rose-600" />
@@ -327,9 +356,9 @@ export default function AdminPage() {
                   <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5 shadow-2xs">
                     {(
                       [
-                        { id: "day", label: "Harian" },
-                        { id: "week", label: "Mingguan" },
-                        { id: "month", label: "Bulanan" },
+                        { id: "daily", label: "Harian" },
+                        { id: "weekly", label: "Mingguan" },
+                        { id: "monthly", label: "Bulanan" },
                       ] as const
                     ).map((tab) => (
                       <button
@@ -359,7 +388,11 @@ export default function AdminPage() {
               </div>
 
               {/* Ringkasan kartu KPI */}
-              <KpiCards rows={recapRows} totalCups={totalCups} />
+              <KpiCards
+                rows={recapRows}
+                saleItems={dailySaleItems}
+                period={period} // "daily" | "weekly" | "monthly"
+              />
 
               {/* Pilihan mode grafik tren garis */}
               <div className="flex flex-wrap items-center gap-1.5 print:hidden">
