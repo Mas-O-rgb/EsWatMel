@@ -1,223 +1,141 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import {
-  ChevronsLeft,
-  ChevronsRight,
   CupSoda,
-  History,
+  LayoutDashboard,
   LogOut,
-  Menu,
-  Moon,
-  Receipt,
-  ShoppingCart,
-  Sun,
+  ReceiptText,
   X,
 } from "lucide-react";
 
-export type KasirTab = "pos" | "history" | "expenses";
+export type KasirSection = "pos" | "expenses";
 
 interface KasirSidebarProps {
-  activeTab: KasirTab;
-  onSelectTab: (tab: KasirTab) => void;
+  activeSection: KasirSection;
+  onSelectSection: (section: KasirSection) => void;
+  kasirName: string;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  onGoToAdmin: () => void;
   onLogout: () => void;
-  darkMode?: boolean;
-  onToggleDarkMode?: () => void;
 }
 
-const KASIR_MENU: {
-  id: KasirTab;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}[] = [
-  { id: "pos", label: "Kasir", icon: ShoppingCart },
-  { id: "history", label: "Riwayat Transaksi", icon: History },
-  { id: "expenses", label: "Pengeluaran", icon: Receipt },
-];
-
 export default function KasirSidebar({
-  activeTab,
-  onSelectTab,
+  activeSection,
+  onSelectSection,
+  kasirName,
   mobileOpen,
   onCloseMobile,
+  onGoToAdmin,
   onLogout,
-  darkMode = false,
-  onToggleDarkMode,
 }: KasirSidebarProps) {
-  // Status ciut/lebar sidebar di layar desktop
-  const [collapsed, setCollapsed] = useState(false);
+  // Menu navigasi utama di halaman kasir
+  const navItems: {
+    id: KasirSection;
+    label: string;
+    desc: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    {
+      id: "pos",
+      label: "POS Kasir",
+      desc: "Transaksi & keranjang",
+      icon: CupSoda,
+    },
+    {
+      id: "expenses",
+      label: "Pengeluaran Harian",
+      desc: "Bahan & perlengkapan",
+      icon: ReceiptText,
+    },
+  ];
 
   const sidebarContent = (
-    <div
-      className={`flex h-full flex-col justify-between border-r transition-all duration-200 ${
-        darkMode
-          ? "bg-slate-900 border-slate-800 text-slate-100"
-          : "bg-white border-slate-200/90 text-slate-800"
-      }`}
-    >
-      <div>
-        {/* Brand header di sisi kiri atas */}
-        <div
-          className={`h-16 px-4 flex items-center justify-between border-b ${
-            darkMode ? "border-slate-800" : "border-slate-100"
-          }`}
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
-              <CupSoda className="w-5 h-5" />
-            </span>
-            {!collapsed && (
-              <div className="min-w-0">
-                <p className="text-sm font-extrabold tracking-tight truncate">Es WatMel</p>
-                <p
-                  className={`text-[11px] truncate ${
-                    darkMode ? "text-slate-400" : "text-slate-500"
-                  }`}
-                >
-                  Sistem kasir
-                </p>
-              </div>
-            )}
+    <aside className="w-64 shrink-0 bg-white border-r border-slate-200/90 flex flex-col justify-between h-full">
+      <div className="p-4 space-y-5">
+        {/* Identitas brand & tombol tutup di layar kecil */}
+        <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="min-w-0">
+            <p className="text-sm font-extrabold text-slate-900 truncate">Es WatMel</p>
+            <p className="text-[11px] text-slate-500 truncate">Kasir • {kasirName}</p>
           </div>
-
-          {/* Tombol collapse di desktop */}
-          <button
-            type="button"
-            onClick={() => setCollapsed((prev) => !prev)}
-            aria-label={collapsed ? "Perlebar sidebar" : "Ciutkan sidebar"}
-            className={`hidden lg:flex w-7 h-7 rounded-lg items-center justify-center transition cursor-pointer ${
-              darkMode
-                ? "text-slate-400 hover:bg-slate-800 hover:text-white"
-                : "text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-            }`}
-          >
-            {collapsed ? (
-              <ChevronsRight className="w-4 h-4" />
-            ) : (
-              <ChevronsLeft className="w-4 h-4" />
-            )}
-          </button>
-
-          {/* Tombol tutup di mobile drawer */}
           <button
             type="button"
             onClick={onCloseMobile}
-            aria-label="Tutup sidebar"
-            className="lg:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+            aria-label="Tutup sidebar kasir"
+            className="lg:hidden p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Menu utama kasir */}
-        <nav aria-label="Menu Kasir" className="p-3 space-y-1">
-          {KASIR_MENU.map((item) => {
+        {/* Daftar menu */}
+        <nav className="space-y-1">
+          {navItems.map((item) => {
             const Icon = item.icon;
-            const isActive = activeTab === item.id;
-
+            const active = activeSection === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => {
-                  onSelectTab(item.id);
+                  onSelectSection(item.id);
                   onCloseMobile();
                 }}
-                title={collapsed ? item.label : undefined}
-                className={`w-full flex items-center ${
-                  collapsed ? "justify-center px-2" : "gap-3 px-3"
-                } py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition cursor-pointer ${
-                  isActive
-                    ? "bg-rose-50 text-rose-600 border border-rose-200/80"
-                    : darkMode
-                    ? "text-slate-300 hover:bg-slate-800"
-                    : "text-slate-600 hover:bg-slate-100/80"
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition cursor-pointer ${
+                  active
+                    ? "bg-rose-50 text-rose-700 border border-rose-200/80"
+                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
               >
-                <Icon
-                  className={`w-4 h-4 shrink-0 ${
-                    isActive ? "text-rose-600" : darkMode ? "text-slate-400" : "text-slate-500"
-                  }`}
-                />
-                {!collapsed && <span className="truncate">{item.label}</span>}
+                <Icon className="w-4 h-4 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-bold truncate">{item.label}</p>
+                  <p className="text-[10px] text-slate-400 truncate">{item.desc}</p>
+                </div>
               </button>
             );
           })}
         </nav>
       </div>
 
-      {/* Bagian bawah: Mode Tampilan & Keluar */}
-      <div
-        className={`p-3 border-t space-y-1 ${
-          darkMode ? "border-slate-800" : "border-slate-100"
-        }`}
-      >
-        {onToggleDarkMode && (
-          <button
-            type="button"
-            onClick={onToggleDarkMode}
-            className={`w-full flex items-center ${
-              collapsed ? "justify-center px-2" : "justify-between px-3"
-            } py-2.5 rounded-xl text-xs font-medium transition cursor-pointer ${
-              darkMode
-                ? "text-slate-300 hover:bg-slate-800"
-                : "text-slate-600 hover:bg-slate-100"
-            }`}
-          >
-            <span className="flex items-center gap-2.5">
-              {darkMode ? (
-                <Sun className="w-4 h-4 text-amber-400 shrink-0" />
-              ) : (
-                <Moon className="w-4 h-4 text-slate-500 shrink-0" />
-              )}
-              {!collapsed && <span>Mode Tampilan</span>}
-            </span>
-            {!collapsed && (
-              <span
-                className={`w-2.5 h-2.5 rounded-full ${
-                  darkMode ? "bg-amber-400" : "bg-slate-800"
-                }`}
-              />
-            )}
-          </button>
-        )}
+      {/* Aksi bawah: Dashboard Admin & Keluar */}
+      <div className="p-4 border-t border-slate-100 space-y-2">
+        <button
+          type="button"
+          onClick={onGoToAdmin}
+          className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3 py-2 text-xs font-semibold transition cursor-pointer"
+        >
+          <LayoutDashboard className="w-3.5 h-3.5" />
+          <span>Dashboard Admin</span>
+        </button>
 
         <button
           type="button"
-          onClick={() => {
-            onCloseMobile();
-            onLogout();
-          }}
-          className={`w-full flex items-center ${
-            collapsed ? "justify-center px-2" : "gap-2.5 px-3"
-          } py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer`}
+          onClick={onLogout}
+          className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200/80 bg-rose-50/60 hover:bg-rose-100/70 text-rose-700 px-3 py-2 text-xs font-semibold transition cursor-pointer"
         >
-          <LogOut className="w-4 h-4 shrink-0" />
-          {!collapsed && <span>Keluar</span>}
+          <LogOut className="w-3.5 h-3.5" />
+          <span>Keluar</span>
         </button>
       </div>
-    </div>
+    </aside>
   );
 
   return (
     <>
-      <aside
-        className={`hidden lg:block shrink-0 transition-all duration-200 ${
-          collapsed ? "w-20" : "w-60"
-        }`}
-      >
-        <div className="sticky top-0 h-screen">{sidebarContent}</div>
-      </aside>
+      {/* Sidebar desktop */}
+      <div className="hidden lg:block sticky top-0 h-screen">{sidebarContent}</div>
 
+      {/* Drawer mobile */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-slate-900/45 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-2xs"
             onClick={onCloseMobile}
           />
-          <div className="relative z-10 w-64 max-w-[82vw] h-full">{sidebarContent}</div>
+          <div className="relative z-10 h-full">{sidebarContent}</div>
         </div>
       )}
     </>

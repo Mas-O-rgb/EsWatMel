@@ -2,16 +2,16 @@
 
 import React from "react";
 import {
-  ClipboardList,
   CupSoda,
   LayoutGrid,
   LogOut,
+  ReceiptText,
   Store,
   Table2,
   X,
 } from "lucide-react";
 
-export type AdminSection = "overview" | "recap" | "products" | "ledger";
+export type AdminSection = "overview" | "recap" | "products" | "expenses";
 
 interface AdminSidebarProps {
   activeSection: AdminSection;
@@ -43,7 +43,6 @@ const NAV_ITEMS: NavItem[] = [
     label: "Tabel Rekap",
     subtitle: "Harian, mingguan, bulanan",
     icon: Table2,
-    disabled: true,
   },
   {
     id: "products",
@@ -52,11 +51,10 @@ const NAV_ITEMS: NavItem[] = [
     icon: CupSoda,
   },
   {
-    id: "ledger",
-    label: "Catatan Harian",
-    subtitle: "Pengeluaran & stok cup",
-    icon: ClipboardList,
-    disabled: true,
+    id: "expenses",
+    label: "Rincian Pengeluaran",
+    subtitle: "Catatan pengeluaran harian",
+    icon: ReceiptText,
   },
 ];
 
@@ -78,7 +76,6 @@ export default function AdminSidebar({
   const renderContent = () => (
     <div className="flex flex-col justify-between h-full bg-white border-r border-slate-200/90 p-4 select-none">
       <div className="space-y-4">
-        {/* Brand header */}
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center shrink-0">
@@ -86,7 +83,9 @@ export default function AdminSidebar({
             </div>
             <div className="min-w-0">
               <p className="text-sm font-extrabold text-slate-900 truncate">Es WatMel</p>
-              <p className="text-[11px] font-medium text-rose-600 truncate">Admin Panel</p>
+              <p className="text-[11px] font-medium text-rose-600 truncate">
+                {adminName ? `Admin Panel · ${adminName}` : "Admin Panel"}
+              </p>
             </div>
           </div>
 
@@ -100,7 +99,6 @@ export default function AdminSidebar({
           </button>
         </div>
 
-        {/* Daftar navigasi */}
         <div className="space-y-1.5">
           <nav className="space-y-1.5">
             {NAV_ITEMS.map((item) => {
@@ -166,7 +164,6 @@ export default function AdminSidebar({
         </div>
       </div>
 
-      {/* Tombol bawah: Buka Mode Kasir & Keluar */}
       <div className="space-y-2 pt-3 border-t border-slate-100">
         <button
           type="button"

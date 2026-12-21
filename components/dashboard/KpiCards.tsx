@@ -11,8 +11,8 @@ import {
 
 import type { RecapPeriod, RecapRow as BaseRecapRow } from "@/lib/types";
 
-// Periode KPI mencakup harian, mingguan, bulanan, dan akumulasi seluruh transaksi ("all")
-export type KpiPeriod = RecapPeriod | "all";
+// Periode KPI mencakup harian, mingguan, bulanan, rentang kustom ("range"), dan akumulasi seluruh transaksi ("all")
+export type KpiPeriod = RecapPeriod | "all" | "range";
 export type { RecapPeriod };
 
 // Tipe baris rekap yang mendukung alias properti dari halaman admin
@@ -42,6 +42,11 @@ interface KpiCardsProps {
   selectedDate?: string;
   /** Tanggal hari ini (YYYY-MM-DD WIB) yang di-inject dari client effect agar aman dari prerender. */
   todayDate?: string;
+  /** Tanggal awal rentang kustom (YYYY-MM-DD WIB) untuk mode "range". */
+  startDate?: string;
+  /** Tanggal akhir rentang kustom (YYYY-MM-DD WIB) untuk mode "range". */
+  endDate?: string;
+  /** Callback opsional bila toggle periode dirender langsung di dalam KpiCards. */
   onPeriodChange?: (period: KpiPeriod) => void;
 }
 
@@ -106,6 +111,8 @@ export default function KpiCards({
   period = "daily",
   selectedDate,
   todayDate,
+  startDate,
+  endDate,
   onPeriodChange,
 }: KpiCardsProps) {
   const { badgeLabel, dateLabel, subtitle, isTodaySelected, stats } = useMemo(() => {
@@ -140,6 +147,7 @@ export default function KpiCards({
       rangeLabel = "Sejak awal penjualan";
       sub = "Akumulasi seluruh transaksi";
     } else if (period === "weekly") {
+      // Mode "weekly": jendela 7 hari kalender WIB hingga tanggal acuan
       startKey = weekStartKey;
       endKey = anchorKey;
       badge = "Mingguan";
@@ -149,6 +157,7 @@ export default function KpiCards({
           : "Memuat rentang mingguan...";
       sub = isToday ? "7 hari terakhir" : "7 hari hingga tanggal dipilih";
     } else if (period === "monthly") {
+      // Mode "monthly": awal bulan berjalan WIB hingga tanggal acuan
       startKey = monthStartKey;
       endKey = anchorKey;
       badge = "Bulanan";
@@ -157,6 +166,20 @@ export default function KpiCards({
           ? `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)} (WIB)`
           : "Memuat rentang bulanan...";
       sub = isToday ? "Akumulasi bulan berjalan" : "Akumulasi hingga tanggal dipilih";
+    } else if (period === "range") {
+      // Mode "range": normalisasi urutan start/end agar tetap valid bila user memilih terbalik
+      const rawStart =
+        startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : anchorKey;
+      const rawEnd =
+        endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate) ? endDate : rawStart;
+      startKey = rawStart <= rawEnd ? rawStart : rawEnd;
+      endKey = rawStart <= rawEnd ? rawEnd : rawStart;
+      badge = "Rentang";
+      rangeLabel =
+        startKey && endKey
+          ? `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)} (WIB)`
+          : "Pilih rentang tanggal...";
+      sub = "Akumulasi rentang tanggal dipilih";
     }
 
     // Cek apakah tanggal berada dalam rentang aktif (selalu true jika mode "all")
@@ -171,7 +194,7 @@ export default function KpiCards({
     let revenue = 0;
     let expense = 0;
 
-    // Akumulasi metrik transaksi, pendapatan, dan pengeluaran dari baris rekap
+    // Akumulasi metrik transaksi, pendapatan, dan pengeluaran dari baris rekap harian
     for (const row of rows) {
       const rawDate = row.date ?? row.day ?? row.periodKey ?? row.label ?? "";
       if (period !== "all" && (!rawDate || !inRange(rawDate))) continue;
@@ -201,7 +224,7 @@ export default function KpiCards({
       isTodaySelected: isToday,
       stats: { transactions, cups, revenue, expense, profit },
     };
-  }, [rows, saleItems, period, selectedDate, todayDate]);
+  }, [rows, saleItems, period, selectedDate, todayDate, startDate, endDate]);
 
   // Label akhiran kartu mengikuti periode aktif
   const suffix =
@@ -213,6 +236,8 @@ export default function KpiCards({
         : "tanggal ini"
       : period === "weekly"
       ? "minggu ini"
+      : period === "range"
+      ? "rentang ini"
       : "bulan ini";
 
   const cards = [
@@ -273,6 +298,7 @@ export default function KpiCards({
                   { id: "daily", label: "Harian" },
                   { id: "weekly", label: "Mingguan" },
                   { id: "monthly", label: "Bulanan" },
+                  { id: "range", label: "Range" },
                   { id: "all", label: "Semua" },
                 ] as const
               ).map((item) => (

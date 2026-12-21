@@ -2,12 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowDownLeft,
-  ArrowUpRight,
   CheckCircle2,
   Loader2,
   Plus,
-  RefreshCw,
   Save,
   Trash2,
 } from "lucide-react";
@@ -41,8 +38,6 @@ interface PersistedDailyMeta {
   sisaCupAkhir: string;
   catatanList: string[];
 }
-
-type HistoryFilter = "all" | "income" | "expense";
 
 const HARI_INDO = [
   "Minggu",
@@ -99,7 +94,7 @@ export default function DailyLedgerManager({
   const [pemasukanTransfer, setPemasukanTransfer] = useState<string>("");
   const [loadingSalesForDate, setLoadingSalesForDate] = useState<boolean>(false);
 
-  // Riwayat pemasukan manual tersimpan per tanggal
+  // Riwayat pemasukan manual tersimpan per tanggal (tetap dihitung ke total pemasukan)
   const [manualIncomes, setManualIncomes] = useState<ManualIncomeEntry[]>([]);
 
   // Blok Pengeluaran Harian (multi-baris)
@@ -110,16 +105,8 @@ export default function DailyLedgerManager({
   // Blok Catatan singkat
   const [catatanList, setCatatanList] = useState<string[]>(["", "", "", ""]);
 
-  // Riwayat pengeluaran tersimpan di Supabase untuk tanggal terpilih
+  // Pengeluaran tersimpan di Supabase untuk tanggal terpilih (dipakai untuk kalkulasi rekap)
   const [savedExpenses, setSavedExpenses] = useState<Expense[]>([]);
-  const [loadingExpenses, setLoadingExpenses] = useState<boolean>(false);
-  const [deletingExpenseId, setDeletingExpenseId] = useState<number | string | null>(
-    null
-  );
-
-  // Bar kontrol filter riwayat
-  const [historyFilter, setHistoryFilter] = useState<HistoryFilter>("all");
-  const [historySearch, setHistorySearch] = useState<string>("");
 
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -244,19 +231,14 @@ export default function DailyLedgerManager({
   // Mengambil daftar pengeluaran yang sudah tersimpan di Supabase untuk tanggal terpilih
   const loadSavedExpensesForDate = useCallback(async (targetDate: string) => {
     if (!targetDate) return;
-    setLoadingExpenses(true);
-    try {
-      const { data, error } = await supabase
-        .from("expenses")
-        .select("*")
-        .eq("expense_date", targetDate)
-        .order("id", { ascending: false });
+    const { data, error } = await supabase
+      .from("expenses")
+      .select("*")
+      .eq("expense_date", targetDate)
+      .order("id", { ascending: false });
 
-      if (!error && data) {
-        setSavedExpenses(data as Expense[]);
-      }
-    } finally {
-      setLoadingExpenses(false);
+    if (!error && data) {
+      setSavedExpenses(data as Expense[]);
     }
   }, []);
 
@@ -377,16 +359,7 @@ export default function DailyLedgerManager({
     setPemasukanTransfer("");
     setFeedback({
       type: "success",
-      message: `Pemasukan ${formatRupiah(subtotal)} (${parts.join(", ")}) masuk ke riwayat ${tanggal}.`,
-    });
-  };
-
-  const handleDeleteManualIncome = (id: string) => {
-    const next = manualIncomes.filter((item) => item.id !== id);
-    persistManualIncomes(next);
-    setFeedback({
-      type: "success",
-      message: "Catatan pemasukan dihapus dari riwayat.",
+      message: `Pemasukan ${formatRupiah(subtotal)} (${parts.join(", ")}) tercatat untuk ${tanggal}.`,
     });
   };
 
@@ -446,7 +419,7 @@ export default function DailyLedgerManager({
         type: "success",
         message: `${validRows.length} pengeluaran (${formatRupiah(
           batchTotal
-        )}) tersimpan ke riwayat & rekap ${tanggal}.`,
+        )}) tersimpan ke rekap ${tanggal}.`,
       });
 
       await Promise.all([loadSavedExpensesForDate(tanggal), onSuccess?.()]);
@@ -460,77 +433,6 @@ export default function DailyLedgerManager({
     }
   };
 
-  const handleDeleteSavedExpense = async (item: Expense) => {
-    setFeedback(null);
-    setDeletingExpenseId(item.id);
-    try {
-      const { error } = await supabase.from("expenses").delete().eq("id", item.id);
-      if (error) {
-        throw new Error(error.message);
-      }
-
-      setFeedback({
-        type: "success",
-        message: `"${item.item_name}" dihapus dari riwayat.`,
-      });
-
-      await Promise.all([loadSavedExpensesForDate(tanggal), onSuccess?.()]);
-    } catch (err) {
-      setFeedback({
-        type: "error",
-        message: err instanceof Error ? err.message : "Gagal menghapus pengeluaran.",
-      });
-    } finally {
-      setDeletingExpenseId(null);
-    }
-  };
-
-  // Gabungan riwayat pemasukan (manual tanggal terpilih) & pengeluaran tersimpan tanggal terpilih
-  const combinedHistory = useMemo(() => {
-    const incomeRows = manualIncomes
-      .filter((inc) => inc.date === tanggal)
-      .map((inc) => ({
-        uid: `inc-${inc.id}`,
-        type: "income" as const,
-        title: "Pemasukan Harian",
-        subtitle: inc.note || "Tunai / QRIS / Transfer",
-        amount: inc.total,
-        canDelete: true,
-        onDelete: () => handleDeleteManualIncome(inc.id),
-        deleting: false,
-      }));
-
-    const expenseListRows = savedExpenses.map((exp) => ({
-      uid: `exp-${exp.id}`,
-      type: "expense" as const,
-      title: exp.item_name,
-      subtitle: exp.note ? `Catatan: ${exp.note}` : `Pengeluaran • ${exp.expense_date}`,
-      amount: Number(exp.amount) || 0,
-      canDelete: true,
-      onDelete: () => handleDeleteSavedExpense(exp),
-      deleting: deletingExpenseId === exp.id,
-    }));
-
-    const all = [...incomeRows, ...expenseListRows];
-    const query = historySearch.trim().toLowerCase();
-
-    return all.filter((item) => {
-      if (historyFilter !== "all" && item.type !== historyFilter) return false;
-      if (!query) return true;
-      return (
-        item.title.toLowerCase().includes(query) ||
-        item.subtitle.toLowerCase().includes(query)
-      );
-    });
-  }, [
-    manualIncomes,
-    savedExpenses,
-    tanggal,
-    historyFilter,
-    historySearch,
-    deletingExpenseId,
-  ]);
-
   const inputNumClass =
     "h-8 w-28 sm:w-32 rounded-md border border-slate-200 bg-white px-2 text-right text-xs font-semibold text-slate-800 tabular-nums focus:border-slate-400 focus:outline-none";
 
@@ -542,7 +444,7 @@ export default function DailyLedgerManager({
           <div>
             <h2 className="text-sm font-bold text-slate-900">Catatan Harian</h2>
             <p className="text-[11px] text-slate-500">
-              Stok cup, pemasukan, pengeluaran harian, bar arus kas, dan riwayat
+              Stok cup, pemasukan, pengeluaran harian, dan bar arus kas
             </p>
           </div>
 
@@ -879,141 +781,6 @@ export default function DailyLedgerManager({
           </div>
         </div>
       </form>
-
-      {/* Bar Filter & Riwayat Pemasukan / Pengeluaran Terorganisir */}
-      <section className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-          <div>
-            <span className="font-bold text-slate-800">
-              Riwayat Pemasukan & Pengeluaran ({tanggal})
-            </span>
-            <p className="text-[11px] text-slate-400">
-              {combinedHistory.length} item tercatat pada {hari}, {tanggal}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Bar tab filter jenis riwayat */}
-            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px]">
-              {(
-                [
-                  { id: "all", label: "Semua" },
-                  { id: "income", label: "Pemasukan" },
-                  { id: "expense", label: "Pengeluaran" },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setHistoryFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
-                    historyFilter === tab.id
-                      ? "bg-white text-slate-900 shadow-2xs"
-                      : "text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            <input
-              type="text"
-              value={historySearch}
-              onChange={(e) => setHistorySearch(e.target.value)}
-              placeholder="Cari riwayat..."
-              className="h-7 w-32 sm:w-40 rounded-md border border-slate-200 px-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-slate-400 focus:outline-none"
-            />
-
-            <button
-              type="button"
-              onClick={() => {
-                syncSalesForDate(tanggal);
-                loadSavedExpensesForDate(tanggal);
-              }}
-              disabled={loadingExpenses || loadingSalesForDate}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
-            >
-              <RefreshCw
-                className={`w-3 h-3 ${
-                  loadingExpenses || loadingSalesForDate ? "animate-spin" : ""
-                }`}
-              />
-              <span>Muat ulang</span>
-            </button>
-          </div>
-        </div>
-
-        {loadingExpenses && combinedHistory.length === 0 ? (
-          <div className="py-5 flex items-center justify-center gap-2 text-xs text-slate-400">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            <span>Memuat riwayat...</span>
-          </div>
-        ) : combinedHistory.length === 0 ? (
-          <p className="py-4 text-center text-xs text-slate-400">
-            Belum ada riwayat pemasukan atau pengeluaran pada {tanggal}.
-          </p>
-        ) : (
-          <div className="divide-y divide-slate-100">
-            {combinedHistory.map((item) => {
-              const isIncome = item.type === "income";
-              return (
-                <div
-                  key={item.uid}
-                  className="py-2 flex items-center justify-between gap-2 text-xs"
-                >
-                  <div className="min-w-0 flex items-center gap-2">
-                    <span
-                      className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${
-                        isIncome
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-rose-50 text-rose-600"
-                      }`}
-                    >
-                      {isIncome ? (
-                        <ArrowDownLeft className="w-3.5 h-3.5" />
-                      ) : (
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      )}
-                    </span>
-
-                    <div className="min-w-0">
-                      <p className="font-semibold text-slate-800 truncate">{item.title}</p>
-                      <p className="text-[11px] text-slate-400 truncate">{item.subtitle}</p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2.5 shrink-0">
-                    <span
-                      className={`font-bold tabular-nums ${
-                        isIncome ? "text-emerald-700" : "text-rose-600"
-                      }`}
-                    >
-                      {isIncome ? "+" : "-"} {formatRupiah(item.amount)}
-                    </span>
-
-                    {item.canDelete && (
-                      <button
-                        type="button"
-                        disabled={item.deleting}
-                        onClick={item.onDelete}
-                        aria-label={`Hapus ${item.title}`}
-                        className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer disabled:opacity-50"
-                      >
-                        {item.deleting ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="w-3.5 h-3.5" />
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
     </div>
   );
 }

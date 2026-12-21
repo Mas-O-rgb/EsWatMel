@@ -14,8 +14,8 @@ import RecapTable from "@/components/dashboard/RecapTable";
 import ProductManager from "@/components/admin/ProductManager";
 import TopProductsChart, { TopProductsSaleEntry } from "@/components/dashboard/TopProductsChart";
 import DailyLedgerManager from "@/components/admin/DailyLedgerManager";
+import DailyExpenseDetail from "@/components/admin/DailyExpenseDetail";
 
-// Tipe data mentah item transaksi dari tabel Supabase `transaction_items`
 interface RawTransactionItem {
   transaction_id: number;
   product_id: number;
@@ -23,7 +23,6 @@ interface RawTransactionItem {
   subtotal: number;
 }
 
-// Tipe data mentah transaksi utama dari tabel Supabase `transactions`
 interface RawTransaction {
   id?: number;
   total_amount: number;
@@ -31,14 +30,12 @@ interface RawTransaction {
   sold_at: string;
 }
 
-// Tipe data mentah pengeluaran dari tabel Supabase `expenses`
 interface RawExpense {
   category: "bahan_harian" | "perlengkapan";
   amount: number;
   expense_date: string;
 }
 
-// Tipe baris rekap yang diperluas agar KpiCards bisa membaca alias tanggal & metrik secara konsisten
 type DashboardRecapRow = RecapRow & {
   date: string;
   transactions: number;
@@ -46,7 +43,6 @@ type DashboardRecapRow = RecapRow & {
   expense: number;
 };
 
-// Mengambil tanggal hari ini dalam format YYYY-MM-DD (zona waktu WIB)
 function getTodayWibDateKey(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Jakarta",
@@ -56,11 +52,9 @@ function getTodayWibDateKey(): string {
   }).format(new Date());
 }
 
-// Mengelompokkan tanggal ke kunci periode harian (YYYY-MM-DD), mingguan (Senin WIB), atau bulanan (YYYY-MM-01)
 function getJakartaPeriodKey(dateInput: string, period: RecapPeriod): string {
   if (!dateInput) return "";
 
-  // Jika input sudah YYYY-MM-DD, pakai anchor WIB agar tidak bergeser hari saat konversi zona waktu
   const dateObj =
     dateInput.length === 10 ? new Date(`${dateInput}T00:00:00+07:00`) : new Date(dateInput);
   if (Number.isNaN(dateObj.getTime())) return "";
@@ -75,7 +69,6 @@ function getJakartaPeriodKey(dateInput: string, period: RecapPeriod): string {
   if (period === "daily") return jakartaStr;
   if (period === "monthly") return `${jakartaStr.slice(0, 7)}-01`;
 
-  // Periode mingguan: hitung tanggal hari Senin pada pekan yang sama di zona waktu WIB
   const [y, m, d] = jakartaStr.split("-").map(Number);
   const utcDate = new Date(Date.UTC(y, m - 1, d));
   const dayOfWeek = utcDate.getUTCDay();
@@ -87,16 +80,15 @@ function getJakartaPeriodKey(dateInput: string, period: RecapPeriod): string {
 export default function AdminPage() {
   const router = useRouter();
 
-  // Tanggal hari ini (WIB) untuk default filter tanggal dan batas maksimal input
   const [todayWib, setTodayWib] = useState<string>("");
-
-  // State identitas admin, navigasi sidebar, filter grafik/tanggal, dan data dashboard
   const [adminName, setAdminName] = useState<string>("Admin");
   const [userId, setUserId] = useState<string | null>(null);
   const [activeSection, setActiveSection] = useState<AdminSection>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
-  const [period, setPeriod] = useState<KpiPeriod>("daily");
-  const [selectedDate, setSelectedDate] = useState<string>(todayWib);
+  const [period, setPeriod] = useState<KpiPeriod>("all");
+  const [selectedDate, setSelectedDate] = useState<string>("");
+  const [rangeStart, setRangeStart] = useState<string>("");
+  const [rangeEnd, setRangeEnd] = useState<string>("");
   const [trendMode, setTrendMode] = useState<TrendMode>("pendapatan");
   const [transactions, setTransactions] = useState<RawTransaction[]>([]);
   const [expenses, setExpenses] = useState<RawExpense[]>([]);
@@ -104,10 +96,9 @@ export default function AdminPage() {
   const [rawItems, setRawItems] = useState<RawTransactionItem[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Normalisasi periode untuk komponen grafik/tabel yang masih bertipe RecapPeriod
-  const chartPeriod: RecapPeriod = period === "all" ? "monthly" : period;
+  const chartPeriod: RecapPeriod =
+    period === "all" || period === "range" ? "daily" : period;
 
-  // Mengambil data transaksi, pengeluaran, produk, dan item transaksi dari Supabase
   const loadAdminData = useCallback(async () => {
     setLoading(true);
     try {
@@ -137,11 +128,12 @@ export default function AdminPage() {
     }
   }, []);
 
-  // Memuat identitas sesi dari sessionStorage dan mengambil data awal saat halaman dibuka
   useEffect(() => {
     const currentWib = getTodayWibDateKey();
     setTodayWib(currentWib);
     setSelectedDate((prev) => prev || currentWib);
+    setRangeStart((prev) => prev || currentWib);
+    setRangeEnd((prev) => prev || currentWib);
 
     const cachedName = sessionStorage.getItem("userName");
     const cachedId = sessionStorage.getItem("userId");
@@ -150,7 +142,6 @@ export default function AdminPage() {
     loadAdminData();
   }, [loadAdminData]);
 
-  // Mengagregasi pemasukan, transaksi, dan pengeluaran per periode WIB untuk KPI, grafik, dan tabel rekap
   const recapRows: DashboardRecapRow[] = useMemo(() => {
     const map = new Map<string, DashboardRecapRow>();
 
@@ -175,7 +166,6 @@ export default function AdminPage() {
       return existing;
     };
 
-    // Hitung transaksi & pendapatan berdasarkan tanggal WIB dari `sold_at`
     for (const tx of transactions) {
       const key = getJakartaPeriodKey(tx.sold_at, chartPeriod);
       if (!key) continue;
@@ -187,7 +177,6 @@ export default function AdminPage() {
       row.revenue += amount;
     }
 
-    // Hitung pengeluaran berdasarkan `expense_date` WIB dan pisahkan per kategori
     for (const exp of expenses) {
       const key = getJakartaPeriodKey(exp.expense_date, chartPeriod);
       if (!key) continue;
@@ -210,7 +199,116 @@ export default function AdminPage() {
       .sort((a, b) => b.periode.localeCompare(a.periode));
   }, [transactions, expenses, chartPeriod]);
 
-  // Menghitung jumlah transaksi dan nominal berdasarkan metode pembayaran
+  const dailyRecapRows: DashboardRecapRow[] = useMemo(() => {
+    const map = new Map<string, DashboardRecapRow>();
+
+    const ensureRow = (key: string): DashboardRecapRow => {
+      let existing = map.get(key);
+      if (!existing) {
+        existing = {
+          periode: key,
+          date: key,
+          jumlah_transaksi: 0,
+          transactions: 0,
+          pemasukan: 0,
+          revenue: 0,
+          pengeluaran_bahan_harian: 0,
+          pengeluaran_perlengkapan: 0,
+          total_pengeluaran: 0,
+          expense: 0,
+          selisih_bersih: 0,
+        };
+        map.set(key, existing);
+      }
+      return existing;
+    };
+
+    for (const tx of transactions) {
+      const key = getJakartaPeriodKey(tx.sold_at, "daily");
+      if (!key) continue;
+      const row = ensureRow(key);
+      const amount = Number(tx.total_amount) || 0;
+      row.jumlah_transaksi += 1;
+      row.transactions += 1;
+      row.pemasukan += amount;
+      row.revenue += amount;
+    }
+
+    for (const exp of expenses) {
+      const key = getJakartaPeriodKey(exp.expense_date, "daily");
+      if (!key) continue;
+      const row = ensureRow(key);
+      const amt = Number(exp.amount) || 0;
+      if (exp.category === "bahan_harian") {
+        row.pengeluaran_bahan_harian += amt;
+      } else {
+        row.pengeluaran_perlengkapan += amt;
+      }
+      row.total_pengeluaran += amt;
+      row.expense += amt;
+    }
+
+    return Array.from(map.values())
+      .map((row) => ({
+        ...row,
+        selisih_bersih: row.pemasukan - row.total_pengeluaran,
+      }))
+      .sort((a, b) => b.periode.localeCompare(a.periode));
+  }, [transactions, expenses]);
+
+  const activeWibRange = useMemo<{ startKey: string; endKey: string } | null>(() => {
+    if (period === "all") return null;
+
+    const anchorKey = selectedDate || todayWib;
+    if (period === "range") {
+      const rawStart = rangeStart || anchorKey;
+      const rawEnd = rangeEnd || rawStart;
+      if (!rawStart || !rawEnd) return null;
+      return rawStart <= rawEnd
+        ? { startKey: rawStart, endKey: rawEnd }
+        : { startKey: rawEnd, endKey: rawStart };
+    }
+
+    if (!anchorKey) return null;
+    if (period === "daily") {
+      return { startKey: anchorKey, endKey: anchorKey };
+    }
+    if (period === "weekly") {
+      const [y, m, d] = anchorKey.split("-").map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d - 6, 12, 0, 0));
+      const startKey = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(dt);
+      return { startKey, endKey: anchorKey };
+    }
+
+    const [y, m] = anchorKey.split("-");
+    return { startKey: `${y}-${m}-01`, endKey: anchorKey };
+  }, [period, selectedDate, todayWib, rangeStart, rangeEnd]);
+
+  const filteredTransactions = useMemo(() => {
+    if (period === "all") return transactions;
+    if (!activeWibRange) return [];
+
+    const { startKey, endKey } = activeWibRange;
+    return transactions.filter((tx) => {
+      const txDate = getJakartaPeriodKey(tx.sold_at, "daily");
+      return txDate !== "" && txDate >= startKey && txDate <= endKey;
+    });
+  }, [transactions, period, activeWibRange]);
+
+  const filteredRecapRows = useMemo(() => {
+    if (period !== "range" || !activeWibRange) return recapRows;
+    const { startKey, endKey } = activeWibRange;
+    return recapRows.filter((row) => {
+      const key = row.periode || row.date;
+      return key >= startKey && key <= endKey;
+    });
+  }, [recapRows, period, activeWibRange]);
+
   const paymentStats: PaymentStatItem[] = useMemo(() => {
     const statsMap = new Map<string, { count: number; amount: number }>([
       ["tunai", { count: 0, amount: 0 }],
@@ -218,7 +316,7 @@ export default function AdminPage() {
       ["transfer", { count: 0, amount: 0 }],
     ]);
 
-    for (const tx of transactions) {
+    for (const tx of filteredTransactions) {
       const key = (tx.payment_method || "tunai").toLowerCase();
       const target = statsMap.get(key) || { count: 0, amount: 0 };
       target.count += 1;
@@ -249,9 +347,8 @@ export default function AdminPage() {
         color: "#0ea5e9",
       },
     ];
-  }, [transactions]);
+  }, [filteredTransactions]);
 
-  // Memetakan tanggal transaksi dalam format WIB (YYYY-MM-DD) agar konsisten di semua grafik
   const txWibDateMap = useMemo(() => {
     const map = new Map<number, string>();
     for (const tx of transactions) {
@@ -263,11 +360,20 @@ export default function AdminPage() {
     return map;
   }, [transactions]);
 
-  // Mengambil data penjualan kasir murni dari tabel `transaction_items` untuk grafik produk terlaris
+  const filteredTxIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const tx of filteredTransactions) {
+      if (typeof tx.id === "number") ids.add(tx.id);
+    }
+    return ids;
+  }, [filteredTransactions]);
+
   const topProductEntries: TopProductsSaleEntry[] = useMemo(() => {
     const entries: TopProductsSaleEntry[] = [];
     for (const item of rawItems) {
-      const dateStr = txWibDateMap.get(Number(item.transaction_id));
+      const txId = Number(item.transaction_id);
+      if (!filteredTxIds.has(txId)) continue;
+      const dateStr = txWibDateMap.get(txId);
       if (!dateStr) continue;
 
       entries.push({
@@ -278,9 +384,8 @@ export default function AdminPage() {
       });
     }
     return entries;
-  }, [rawItems, txWibDateMap]);
+  }, [rawItems, filteredTxIds, txWibDateMap]);
 
-  // Memetakan tiap item penjualan ke tanggal WIB transaksi agar KpiCards menghitung cup sinkron dengan KPI lain
   const dailySaleItems: DailySaleItem[] = useMemo(() => {
     const list: DailySaleItem[] = [];
     for (const item of rawItems) {
@@ -298,7 +403,6 @@ export default function AdminPage() {
     return list;
   }, [rawItems, txWibDateMap]);
 
-  // Menghapus sesi lokal dan kembali ke halaman pemilihan akun
   const handleLogout = () => {
     sessionStorage.removeItem("userRole");
     sessionStorage.removeItem("userName");
@@ -312,8 +416,8 @@ export default function AdminPage() {
       ? "Ringkasan & Grafik"
       : activeSection === "recap"
       ? "Tabel Rekap Keuangan"
-      : activeSection === "ledger"
-      ? "Catatan Harian"
+      : activeSection === "expenses"
+      ? "Rincian Pengeluaran"
       : "Varian Es WatMel";
 
   return (
@@ -329,7 +433,6 @@ export default function AdminPage() {
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Header atas halaman admin */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs border-b border-slate-200/80 print:hidden">
           <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -362,7 +465,6 @@ export default function AdminPage() {
           </div>
         </header>
 
-        {/* Konten utama sesuai menu sidebar yang dipilih */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-3.5 bg-white">
           {loading && transactions.length === 0 && expenses.length === 0 && products.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 gap-3">
@@ -371,16 +473,15 @@ export default function AdminPage() {
             </div>
           ) : activeSection === "overview" ? (
             <>
-              {/* Kontrol toggle periode, filter per tanggal, dan cetak laporan */}
               <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
                 <div className="flex flex-wrap items-center gap-2">
-                  {/* Toggle Harian | Mingguan | Bulanan | Semua */}
                   <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5 shadow-2xs">
                     {(
                       [
                         { id: "daily", label: "Harian" },
                         { id: "weekly", label: "Mingguan" },
                         { id: "monthly", label: "Bulanan" },
+                        { id: "range", label: "Range" },
                         { id: "all", label: "Semua" },
                       ] as const
                     ).map((tab) => (
@@ -399,8 +500,28 @@ export default function AdminPage() {
                     ))}
                   </div>
 
-                  {/* Pemilih tanggal spesifik (WIB) disembunyikan saat mode akumulasi semua waktu */}
-                  {period !== "all" && (
+                  {period === "range" ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <input
+                        type="date"
+                        aria-label="Tanggal mulai"
+                        max={rangeEnd || todayWib || undefined}
+                        value={rangeStart}
+                        onChange={(e) => setRangeStart(e.target.value || todayWib)}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer"
+                      />
+                      <span className="text-xs text-slate-400">s/d</span>
+                      <input
+                        type="date"
+                        aria-label="Tanggal akhir"
+                        min={rangeStart || undefined}
+                        max={todayWib || undefined}
+                        value={rangeEnd}
+                        onChange={(e) => setRangeEnd(e.target.value || todayWib)}
+                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer"
+                      />
+                    </div>
+                  ) : period !== "all" ? (
                     <input
                       type="date"
                       aria-label="Filter berdasarkan tanggal"
@@ -409,17 +530,21 @@ export default function AdminPage() {
                       onChange={(e) => setSelectedDate(e.target.value || todayWib)}
                       className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer"
                     />
-                  )}
+                  ) : null}
 
-                  {period !== "all" && todayWib && selectedDate && selectedDate !== todayWib && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedDate(todayWib)}
-                      className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition cursor-pointer"
-                    >
-                      Hari ini
-                    </button>
-                  )}
+                  {period !== "all" &&
+                    period !== "range" &&
+                    todayWib &&
+                    selectedDate &&
+                    selectedDate !== todayWib && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedDate(todayWib)}
+                        className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition cursor-pointer"
+                      >
+                        Hari ini
+                      </button>
+                    )}
                 </div>
 
                 <button
@@ -432,15 +557,16 @@ export default function AdminPage() {
                 </button>
               </div>
 
-              {/* Ringkasan kartu KPI (sinkron dengan periode, tanggal pilihan, dan mode Semua) */}
               <KpiCards
-                rows={recapRows}
+                rows={dailyRecapRows}
                 saleItems={dailySaleItems}
                 period={period}
                 selectedDate={selectedDate}
+                todayDate={todayWib}
+                startDate={rangeStart}
+                endDate={rangeEnd}
               />
 
-              {/* Pilihan mode grafik tren garis */}
               <div className="flex flex-wrap items-center gap-1.5 print:hidden">
                 {(
                   [
@@ -467,25 +593,31 @@ export default function AdminPage() {
                 })}
               </div>
 
-              {/* Grafik tren garis utama */}
-              <TrendLineChart rows={recapRows} period={chartPeriod} mode={trendMode} />
+              <TrendLineChart rows={filteredRecapRows} period={chartPeriod} mode={trendMode} />
 
-              {/* Grid grafik bawah: metode pembayaran, arus kas, dan top products */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
                 <PaymentMethodChart items={paymentStats} />
-                <CashflowChart rows={recapRows} period={chartPeriod} />
+                <CashflowChart rows={filteredRecapRows} period={chartPeriod} />
               </div>
 
               <TopProductsChart
                 entries={topProductEntries}
                 catalogProducts={products}
                 maxProducts={6}
+                period={period}
+                selectedDate={selectedDate}
+                startDate={rangeStart}
+                endDate={rangeEnd}
               />
             </>
+          ) : activeSection === "expenses" ? (
+            <DailyExpenseDetail
+              todayWib={todayWib}
+              userId={userId}
+              onChanged={loadAdminData}
+            />
           ) : activeSection === "recap" ? (
-            <RecapTable rows={recapRows} period={chartPeriod} />
-          ) : activeSection === "ledger" ? (
-            <DailyLedgerManager userId={userId} onSuccess={loadAdminData} />
+            <RecapTable rows={filteredRecapRows} period={chartPeriod} />
           ) : (
             <ProductManager products={products} onRefresh={loadAdminData} />
           )}

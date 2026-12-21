@@ -2,10 +2,12 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, Clock, Loader2, LogOut, RefreshCw } from "lucide-react";
+import { Bell, Clock, Loader2, LogOut, Menu, RefreshCw } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { Product } from "@/lib/types";
 import SaleForm from "@/components/forms/SaleForm";
+import KasirSidebar, { type KasirSection } from "@/components/layout/KasirSidebar";
+import KasirExpensesTab from "@/components/kasir/KasirExpensesTab";
 
 // Memformat waktu saat ini ke zona waktu WIB (Asia/Jakarta)
 function formatWibClock(date: Date): string {
@@ -20,23 +22,43 @@ function formatWibClock(date: Date): string {
   );
 }
 
+// Mengambil tanggal hari ini dalam format YYYY-MM-DD (WIB)
+function getTodayWibDate(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 export default function KasirPage() {
   const router = useRouter();
+
+  // State navigasi sidebar kasir & drawer mobile
+  const [activeSection, setActiveSection] = useState<KasirSection>("pos");
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // State tema gelap/terang
   const [darkMode, setDarkMode] = useState(false);
 
-  // State sesi kasir dan jam digital WIB (diisi di useEffect agar aman dari prerender Next.js 16)
+  // State sesi kasir, tanggal WIB, dan jam digital WIB
   const [userId, setUserId] = useState<string | null>(null);
+  const [kasirName, setKasirName] = useState<string>("Booth Kasir");
+  const [todayWib, setTodayWib] = useState<string>("");
   const [clockText, setClockText] = useState<string>("");
 
   // State daftar varian produk dan status loading
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Memperbarui jam WIB saat komponen ter-mount dan setiap detik setelahnya
+  // Memperbarui jam & tanggal WIB saat ter-mount dan setiap detik
   useEffect(() => {
-    const updateClock = () => setClockText(formatWibClock(new Date()));
+    const updateClock = () => {
+      const now = new Date();
+      setClockText(formatWibClock(now));
+      setTodayWib(getTodayWibDate());
+    };
     updateClock();
 
     const interval = setInterval(updateClock, 1000);
@@ -60,10 +82,12 @@ export default function KasirPage() {
     }
   }, []);
 
-  // Memuat ID pengguna kasir dari sessionStorage dan mengambil katalog awal
+  // Memuat data sesi kasir dari sessionStorage dan mengambil katalog awal
   useEffect(() => {
     const cachedId = sessionStorage.getItem("userId");
+    const cachedName = sessionStorage.getItem("userName");
     if (cachedId) setUserId(cachedId);
+    if (cachedName) setKasirName(cachedName);
     loadProducts();
   }, [loadProducts]);
 
@@ -109,6 +133,17 @@ export default function KasirPage() {
         darkMode ? "bg-slate-950 text-slate-100" : "bg-slate-50/90 text-slate-800"
       }`}
     >
+      {/* Sidebar navigasi kasir (desktop sticky & mobile drawer) */}
+      <KasirSidebar
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
+        kasirName={kasirName}
+        mobileOpen={mobileSidebarOpen}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
+        onGoToAdmin={() => router.push("/admin")}
+        onLogout={handleLogout}
+      />
+
       {/* Area konten utama */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Topbar judul halaman, jam WIB, dan tombol keluar */}
@@ -120,31 +155,50 @@ export default function KasirPage() {
           }`}
         >
           <div className="px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight truncate">
-                Kasir
-              </h1>
-              <p className="text-[11px] text-slate-500 truncate">Es WatMel — Booth Kasir</p>
-            </div>
-
-            <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 type="button"
-                onClick={loadProducts}
-                disabled={loading}
-                title="Muat ulang katalog"
-                className={`p-2 rounded-xl border transition cursor-pointer ${
+                onClick={() => setMobileSidebarOpen(true)}
+                aria-label="Buka menu sidebar kasir"
+                className={`lg:hidden p-2 rounded-xl border transition cursor-pointer ${
                   darkMode
                     ? "border-slate-700 hover:bg-slate-800"
                     : "border-slate-200/80 hover:bg-slate-50"
                 }`}
               >
-                <RefreshCw
-                  className={`w-4 h-4 ${
-                    darkMode ? "text-slate-300" : "text-slate-600"
-                  } ${loading ? "animate-spin" : ""}`}
-                />
+                <Menu className="w-4 h-4" />
               </button>
+
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-extrabold tracking-tight leading-tight truncate">
+                  {activeSection === "pos" ? "Kasir" : "Pengeluaran Harian"}
+                </h1>
+                <p className="text-[11px] text-slate-500 truncate">
+                  Es WatMel — Booth Kasir
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
+              {activeSection === "pos" && (
+                <button
+                  type="button"
+                  onClick={loadProducts}
+                  disabled={loading}
+                  title="Muat ulang katalog"
+                  className={`p-2 rounded-xl border transition cursor-pointer ${
+                    darkMode
+                      ? "border-slate-700 hover:bg-slate-800"
+                      : "border-slate-200/80 hover:bg-slate-50"
+                  }`}
+                >
+                  <RefreshCw
+                    className={`w-4 h-4 ${
+                      darkMode ? "text-slate-300" : "text-slate-600"
+                    } ${loading ? "animate-spin" : ""}`}
+                  />
+                </button>
+              )}
 
               <span className="p-2 rounded-xl text-slate-500 hidden sm:inline-flex">
                 <Bell className="w-4 h-4" />
@@ -180,17 +234,26 @@ export default function KasirPage() {
 
         {/* Konten utama kasir */}
         <main className="flex-1 p-4 sm:p-6">
-          {loading && products.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-24 gap-3">
-              <Loader2 className="w-8 h-8 animate-spin text-rose-600" />
-              <p className="text-xs sm:text-sm text-slate-500">Memuat katalog Es WatMel...</p>
-            </div>
+          {activeSection === "pos" ? (
+            loading && products.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-24 gap-3">
+                <Loader2 className="w-8 h-8 animate-spin text-rose-600" />
+                <p className="text-xs sm:text-sm text-slate-500">
+                  Memuat katalog Es WatMel...
+                </p>
+              </div>
+            ) : (
+              <SaleForm
+                products={products}
+                userId={userId}
+                onSuccess={loadProducts}
+                darkMode={darkMode}
+              />
+            )
           ) : (
-            <SaleForm
-              products={products}
+            <KasirExpensesTab
+              todayWib={todayWib || getTodayWibDate()}
               userId={userId}
-              onSuccess={loadProducts}
-              darkMode={darkMode}
             />
           )}
         </main>

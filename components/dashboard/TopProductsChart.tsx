@@ -11,14 +11,23 @@ export interface TopProductsSaleEntry {
   txCount?: number;
 }
 
+export type DashboardFilterPeriod = "daily" | "weekly" | "monthly" | "range" | "all";
+
 interface TopProductsChartProps {
   entries: TopProductsSaleEntry[];
   catalogProducts: Product[];
   maxProducts?: number;
+  /** Periode aktif dari toolbar utama halaman admin. */
+  period?: DashboardFilterPeriod;
+  /** Tanggal acuan (YYYY-MM-DD WIB) untuk mode daily/weekly/monthly. */
+  selectedDate?: string;
+  /** Tanggal mulai (YYYY-MM-DD WIB) untuk mode range. */
+  startDate?: string;
+  /** Tanggal akhir (YYYY-MM-DD WIB) untuk mode range. */
+  endDate?: string;
 }
 
-type TopProductPeriod = "daily" | "weekly" | "monthly";
-
+type BucketMode = "daily" | "weekly" | "monthly";
 type GradationLevel = "empty" | "sedikit" | "lumayan_sedikit" | "lumayan_banyak" | "banyak";
 
 const BULAN_INDO_SINGKAT = [
@@ -36,46 +45,118 @@ const BULAN_INDO_SINGKAT = [
   "Des",
 ];
 
+// Mengambil tanggal hari ini dalam format YYYY-MM-DD (WIB) sebagai fallback aman
+function getTodayWibKey(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+// Menggeser kunci YYYY-MM-DD sejumlah hari tertentu (anchor UTC siang agar bebas geser DST/TZ)
+function shiftDateKey(dateStr: string, deltaDays: number): string {
+  const [y, m, d] = dateStr.split("-").map(Number);
+  if (!y || !m || !d) return dateStr;
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0));
+  return dt.toISOString().slice(0, 10);
+}
+
+// Menghitung selisih hari inklusif antara dua tanggal YYYY-MM-DD
+function diffDaysInclusive(startKey: string, endKey: string): number {
+  const [sy, sm, sd] = startKey.split("-").map(Number);
+  const [ey, em, ed] = endKey.split("-").map(Number);
+  const startMs = Date.UTC(sy, (sm || 1) - 1, sd || 1);
+  const endMs = Date.UTC(ey, (em || 1) - 1, ed || 1);
+  return Math.max(1, Math.floor((endMs - startMs) / 86_400_000) + 1);
+}
+
+// Mengambil kunci hari Senin pada pekan yang sama
 function getMondayKey(dateStr: string): string {
-  const dt = new Date(`${dateStr}T00:00:00Z`);
+  const [y, m, d] = dateStr.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1, 12, 0, 0));
   const day = dt.getUTCDay();
   const diffToMonday = day === 0 ? -6 : 1 - day;
   dt.setUTCDate(dt.getUTCDate() + diffToMonday);
   return dt.toISOString().slice(0, 10);
 }
 
+// Mengambil kunci awal bulan (YYYY-MM-01)
 function getMonthKey(dateStr: string): string {
   return `${dateStr.slice(0, 7)}-01`;
 }
 
-function formatColumnHeader(key: string, mode: TopProductPeriod): string {
+// Membangun daftar bucket kolom berdasarkan rentang [startKey, endKey] dan mode agregasi
+function buildBucketsInRange(
+  startKey: string,
+  endKey: string,
+  bucketMode: BucketMode
+): string[] {
+  const [minKey, maxKey] = startKey <= endKey ? [startKey, endKey] : [endKey, startKey];
+  const keys: string[] = [];
+
+  if (bucketMode === "daily") {
+    let cur = minKey;
+    let guard = 0;
+    while (cur <= maxKey && guard < 62) {
+      keys.push(cur);
+      cur = shiftDateKey(cur, 1);
+      guard += 1;
+    }
+    return keys;
+  }
+
+  if (bucketMode === "weekly") {
+    let cur = getMondayKey(minKey);
+    const endWeek = getMondayKey(maxKey);
+    let guard = 0;
+    while (cur <= endWeek && guard < 24) {
+      keys.push(cur);
+      cur = shiftDateKey(cur, 7);
+      guard += 1;
+    }
+    return keys;
+  }
+
+  // Mode bulanan
+  const [sy, sm] = minKey.split("-").map(Number);
+  const [ey, em] = maxKey.split("-").map(Number);
+  let y = sy;
+  let m = sm;
+  let guard = 0;
+  while ((y < ey || (y === ey && m <= em)) && guard < 24) {
+    keys.push(`${y}-${String(m).padStart(2, "0")}-01`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    guard += 1;
+  }
+  return keys;
+}
+
+// Format header kolom singkat bahasa Indonesia
+function formatColumnHeader(key: string, mode: BucketMode): string {
   const [y, m, d] = key.split("-").map(Number);
-  const monthIdx = (m || 1) - 1;
-  const monthShort = BULAN_INDO_SINGKAT[monthIdx] || "";
+  const monthShort = BULAN_INDO_SINGKAT[(m || 1) - 1] || "";
   const dayStr = String(d || 1).padStart(2, "0");
 
-  if (mode === "daily") {
-    return `${dayStr} ${monthShort}`;
-  }
-  if (mode === "weekly") {
-    return `Mg ${dayStr} ${monthShort}`;
-  }
+  if (mode === "daily") return `${dayStr} ${monthShort}`;
+  if (mode === "weekly") return `Mg ${dayStr} ${monthShort}`;
   return `${monthShort} ${String(y || "").slice(-2)}`;
 }
 
-function formatFullDateIndo(key: string, mode: TopProductPeriod): string {
+// Format tanggal lengkap untuk panel detail & tooltip
+function formatFullDateIndo(key: string, mode: BucketMode): string {
   const [y, m, d] = key.split("-").map(Number);
-  const monthIdx = (m || 1) - 1;
-  const monthShort = BULAN_INDO_SINGKAT[monthIdx] || "";
+  const monthShort = BULAN_INDO_SINGKAT[(m || 1) - 1] || "";
   const dayStr = String(d || 1).padStart(2, "0");
   const monthStr = String(m || 1).padStart(2, "0");
 
-  if (mode === "daily") {
-    return `${dayStr}/${monthStr}/${y}`;
-  }
-  if (mode === "weekly") {
-    return `Minggu mulai ${dayStr} ${monthShort} ${y}`;
-  }
+  if (mode === "daily") return `${dayStr}/${monthStr}/${y}`;
+  if (mode === "weekly") return `Minggu mulai ${dayStr} ${monthShort} ${y}`;
   return `${monthShort} ${y}`;
 }
 
@@ -83,8 +164,11 @@ export default function TopProductsChart({
   entries,
   catalogProducts,
   maxProducts = 6,
+  period = "daily",
+  selectedDate,
+  startDate,
+  endDate,
 }: TopProductsChartProps) {
-  const [mode, setMode] = useState<TopProductPeriod>("daily");
   const [compact, setCompact] = useState(true);
   const [selectedCell, setSelectedCell] = useState<{
     productId: number;
@@ -96,33 +180,65 @@ export default function TopProductsChart({
     levelLabel: string;
   } | null>(null);
 
-  const { matrixRows, columns, maxScore } = useMemo(() => {
-    const bucketKeys: string[] = [];
-    const now = new Date();
-    const wibNow = new Date(now.getTime() + 7 * 60 * 60 * 1000);
-    const colsCount = compact ? 7 : 12;
+  const { matrixRows, columns, bucketMode, maxScore } = useMemo(() => {
+    const todayKey = getTodayWibKey();
+    const anchorKey =
+      selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate) ? selectedDate : todayKey;
 
-    for (let i = colsCount - 1; i >= 0; i--) {
-      const d = new Date(wibNow);
-      if (mode === "daily") {
-        d.setUTCDate(d.getUTCDate() - i);
-        bucketKeys.push(d.toISOString().slice(0, 10));
-      } else if (mode === "weekly") {
-        d.setUTCDate(d.getUTCDate() - i * 7);
-        const key = getMondayKey(d.toISOString().slice(0, 10));
-        if (!bucketKeys.includes(key)) bucketKeys.push(key);
+    let mode: BucketMode = "daily";
+    let activeCols: string[] = [];
+
+    if (period === "daily") {
+      mode = "daily";
+      const count = compact ? 7 : 12;
+      activeCols = buildBucketsInRange(shiftDateKey(anchorKey, -(count - 1)), anchorKey, "daily");
+    } else if (period === "weekly") {
+      mode = "weekly";
+      const count = compact ? 7 : 12;
+      const endWeek = getMondayKey(anchorKey);
+      activeCols = buildBucketsInRange(shiftDateKey(endWeek, -(count - 1) * 7), endWeek, "weekly");
+    } else if (period === "monthly") {
+      mode = "monthly";
+      const count = compact ? 7 : 12;
+      const [y, m] = anchorKey.split("-").map(Number);
+      const startMonth = new Date(Date.UTC(y, (m || 1) - count, 1)).toISOString().slice(0, 10);
+      const endMonth = `${anchorKey.slice(0, 7)}-01`;
+      activeCols = buildBucketsInRange(startMonth, endMonth, "monthly");
+    } else if (period === "range") {
+      const rawStart =
+        startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : anchorKey;
+      const rawEnd =
+        endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate) ? endDate : rawStart;
+      const [minKey, maxKey] = rawStart <= rawEnd ? [rawStart, rawEnd] : [rawEnd, rawStart];
+      const spanDays = diffDaysInclusive(minKey, maxKey);
+
+      if (spanDays <= 14) mode = "daily";
+      else if (spanDays <= 60) mode = "weekly";
+      else mode = "monthly";
+
+      activeCols = buildBucketsInRange(minKey, maxKey, mode).slice(-(compact ? 14 : 24));
+    } else {
+      // Mode "all": ambil rentang min-max dari entries yang tersedia
+      const dates = entries
+        .map((e) => (e.date || "").slice(0, 10))
+        .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+        .sort();
+
+      if (dates.length === 0) {
+        mode = "monthly";
+        activeCols = [];
       } else {
-        const baseMonth = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - i, 1));
-        const key = baseMonth.toISOString().slice(0, 10);
-        if (!bucketKeys.includes(key)) bucketKeys.push(key);
+        const minKey = dates[0];
+        const maxKey = dates[dates.length - 1];
+        const spanDays = diffDaysInclusive(minKey, maxKey);
+        mode = spanDays <= 14 ? "daily" : spanDays <= 90 ? "weekly" : "monthly";
+        activeCols = buildBucketsInRange(minKey, maxKey, mode).slice(-(compact ? 12 : 24));
       }
     }
 
-    const activeCols = bucketKeys.slice(-colsCount);
-
-    // Agregasi per produk & per kolom (total cups + total transaksi)
+    // Agregasi per produk & per kolom
     const cellMap = new Map<number, Map<string, { cups: number; txCount: number }>>();
-    const latestDayKey = activeCols[activeCols.length - 1] || "";
+    const latestColKey = activeCols[activeCols.length - 1] || "";
 
     for (const en of entries) {
       const dateStr = (en.date || "").slice(0, 10);
@@ -154,7 +270,6 @@ export default function TopProductsChart({
       });
     }
 
-    // Nilai gabungan untuk menentukan gradasi Banyak -> Sedikit (kombinasi total cups & total transaksi)
     let peakScore = 1;
     const rowsWithMeta = catalogProducts.map((p) => {
       const pMap = cellMap.get(p.id);
@@ -165,19 +280,13 @@ export default function TopProductsChart({
         const stat = pMap?.get(k) || { cups: 0, txCount: 0 };
         totalCups += stat.cups;
         totalTx += stat.txCount;
-        // Bobot gabungan: total cups + (total transaksi * 2) agar frekuensi transaksi juga terhitung
         const score = stat.cups + stat.txCount * 2;
         if (score > peakScore) peakScore = score;
-        return {
-          key: k,
-          cups: stat.cups,
-          txCount: stat.txCount,
-          score,
-        };
+        return { key: k, cups: stat.cups, txCount: stat.txCount, score };
       });
 
       const latestCell = cells[cells.length - 1] || {
-        key: latestDayKey,
+        key: latestColKey,
         cups: 0,
         txCount: 0,
         score: 0,
@@ -196,9 +305,14 @@ export default function TopProductsChart({
       };
     });
 
-    // Urutkan berdasarkan penjualan terbanyak menurut hari/periode aktif (lalu total akumulasi)
+    // Untuk "range" dan "all", urutkan berdasarkan akumulasi rentang; untuk mode lain prioritaskan kolom terbaru
+    const useOverallSort = period === "range" || period === "all";
     const ranked = rowsWithMeta
       .sort((a, b) => {
+        if (useOverallSort) {
+          if (b.overallScore !== a.overallScore) return b.overallScore - a.overallScore;
+          return b.totalCups - a.totalCups;
+        }
         if (b.latestScore !== a.latestScore) return b.latestScore - a.latestScore;
         if (b.overallScore !== a.overallScore) return b.overallScore - a.overallScore;
         return b.totalCups - a.totalCups;
@@ -208,9 +322,10 @@ export default function TopProductsChart({
     return {
       matrixRows: ranked,
       columns: activeCols,
+      bucketMode: mode,
       maxScore: peakScore,
     };
-  }, [entries, catalogProducts, maxProducts, mode, compact]);
+  }, [entries, catalogProducts, maxProducts, period, selectedDate, startDate, endDate, compact]);
 
   const getGradation = (score: number): {
     level: GradationLevel;
@@ -218,20 +333,11 @@ export default function TopProductsChart({
     className: string;
   } => {
     if (score <= 0) {
-      return {
-        level: "empty",
-        label: "Kosong",
-        className: "bg-slate-100 text-slate-400",
-      };
+      return { level: "empty", label: "Kosong", className: "bg-slate-100 text-slate-400" };
     }
-
     const ratio = score / maxScore;
     if (ratio >= 0.75) {
-      return {
-        level: "banyak",
-        label: "Banyak",
-        className: "bg-blue-700 text-white",
-      };
+      return { level: "banyak", label: "Banyak", className: "bg-blue-700 text-white" };
     }
     if (ratio >= 0.5) {
       return {
@@ -247,11 +353,7 @@ export default function TopProductsChart({
         className: "bg-sky-300 text-slate-900",
       };
     }
-    return {
-      level: "sedikit",
-      label: "Sedikit",
-      className: "bg-sky-100 text-slate-700",
-    };
+    return { level: "sedikit", label: "Sedikit", className: "bg-sky-100 text-slate-700" };
   };
 
   const activeDetail = useMemo(() => {
@@ -277,34 +379,18 @@ export default function TopProductsChart({
         <div>
           <h3 className="text-xs sm:text-sm font-bold text-slate-900">Top Products</h3>
           <p className="text-[11px] text-slate-400">
-            Urutan penjualan terbanyak • Sentuh kotak di HP/tablet untuk melihat detail
+            Mengikuti filter periode utama • Sentuh kotak di HP/tablet untuk melihat detail
           </p>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <select
-            value={mode}
-            onChange={(e) => {
-              setMode(e.target.value as TopProductPeriod);
-              setSelectedCell(null);
-            }}
-            aria-label="Filter periode Top Products"
-            className="h-7 rounded-md border border-slate-200 bg-slate-50 px-2 text-[11px] font-semibold text-slate-700 focus:outline-none cursor-pointer"
-          >
-            <option value="daily">Harian</option>
-            <option value="weekly">Mingguan</option>
-            <option value="monthly">Bulanan</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => setCompact((v) => !v)}
-            aria-label="Ubah jumlah kolom"
-            className="h-7 w-7 rounded-md border border-slate-200 flex items-center justify-center text-slate-500 hover:bg-slate-50 transition cursor-pointer touch-manipulation"
-          >
-            <Maximize2 className="w-3 h-3" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setCompact((v) => !v)}
+          aria-label="Ubah jumlah kolom"
+          className="h-7 w-7 rounded-md border border-slate-200 flex items-center justify-center text-slate-500 hover:bg-slate-50 transition cursor-pointer touch-manipulation"
+        >
+          <Maximize2 className="w-3 h-3" />
+        </button>
       </div>
 
       {/* Info detail sentuh / aktif */}
@@ -313,7 +399,7 @@ export default function TopProductsChart({
           <div className="min-w-0">
             <span className="font-bold text-slate-800">{activeDetail.productName}</span>
             <span className="text-slate-400 ml-1.5 tabular-nums">
-              ({formatFullDateIndo(activeDetail.colKey, mode)})
+              ({formatFullDateIndo(activeDetail.colKey, bucketMode)})
             </span>
           </div>
           <div className="flex items-center gap-2.5 tabular-nums shrink-0">
@@ -325,18 +411,14 @@ export default function TopProductsChart({
       {/* Header label kolom format Indonesia */}
       {columns.length > 0 && (
         <div className="grid grid-cols-12 items-center gap-1.5 text-[10px] text-slate-400">
-          <span className="col-span-4 sm:col-span-3 font-semibold text-slate-500">
-            Varian
-          </span>
+          <span className="col-span-4 sm:col-span-3 font-semibold text-slate-500">Varian</span>
           <div
             className="col-span-8 sm:col-span-9 grid gap-1 text-center tabular-nums"
-            style={{
-              gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))`,
-            }}
+            style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}
           >
             {columns.map((col) => (
               <span key={col} className="truncate">
-                {formatColumnHeader(col, mode)}
+                {formatColumnHeader(col, bucketMode)}
               </span>
             ))}
           </div>
@@ -347,7 +429,7 @@ export default function TopProductsChart({
       <div className="space-y-1.5">
         {matrixRows.length === 0 ? (
           <div className="py-5 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">
-            Belum ada data penjualan produk.
+            Belum ada data penjualan produk pada periode ini.
           </div>
         ) : (
           matrixRows.map((row) => (
@@ -361,9 +443,7 @@ export default function TopProductsChart({
 
               <div
                 className="col-span-8 sm:col-span-9 grid gap-1"
-                style={{
-                  gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))`,
-                }}
+                style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}
               >
                 {row.cells.map((cell) => {
                   const grad = getGradation(cell.score);
@@ -385,7 +465,7 @@ export default function TopProductsChart({
                           levelLabel: grad.label,
                         })
                       }
-                      title={`${row.name} (${formatFullDateIndo(cell.key, mode)}): ${cell.cups} cup • ${cell.txCount} tx (${grad.label})`}
+                      title={`${row.name} (${formatFullDateIndo(cell.key, bucketMode)}): ${cell.cups} cup • ${cell.txCount} tx (${grad.label})`}
                       className={`h-6 rounded-sm text-[10px] font-bold tabular-nums flex items-center justify-center transition cursor-pointer touch-manipulation ${
                         grad.className
                       } ${isSelected ? "ring-2 ring-slate-900/70 scale-[1.03]" : ""}`}
