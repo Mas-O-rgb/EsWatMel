@@ -5,8 +5,10 @@ import { Loader2, Plus, RefreshCw, Save, Trash2, X } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { formatRupiah } from "@/lib/formatters";
 
-type ExpensePeriodFilter = "all" | "daily" | "weekly" | "monthly";
+// Tipe filter periode operasional berbasis zona waktu WIB (termasuk rentang tanggal kustom)
+type ExpensePeriodFilter = "all" | "daily" | "weekly" | "monthly" | "range";
 
+// Struktur baris rincian pengeluaran yang diambil dari tabel Supabase `expenses`
 interface ExpenseDetailRow {
   id: number | string;
   category: "bahan_harian" | "perlengkapan" | string;
@@ -23,6 +25,9 @@ interface DailyExpenseDetailProps {
   onChanged?: () => Promise<void> | void;
 }
 
+/**
+ * Mengonversi tanggal input menjadi key YYYY-MM-DD sesuai zona waktu Asia/Jakarta (WIB).
+ */
 function getWibDateKey(dateInput: string): string {
   if (!dateInput) return "";
   const dateObj =
@@ -39,6 +44,9 @@ function getWibDateKey(dateInput: string): string {
   }).format(dateObj);
 }
 
+/**
+ * Menghitung rentang Senin–Minggu (WIB) berdasarkan tanggal acuan.
+ */
 function getWibWeekRange(anchorDate: string): { start: string; end: string } {
   const base = anchorDate || getWibDateKey(new Date().toISOString());
   const [y, m, d] = base.split("-").map(Number);
@@ -58,6 +66,9 @@ function getWibWeekRange(anchorDate: string): { start: string; end: string } {
   };
 }
 
+/**
+ * Memformat tanggal YYYY-MM-DD menjadi DD/MM/YYYY untuk tampilan Indonesia.
+ */
 function formatDateId(dateStr: string): string {
   if (!dateStr) return "-";
   const [y, m, d] = dateStr.split("-");
@@ -70,10 +81,14 @@ export default function DailyExpenseDetail({
   userId = null,
   onChanged,
 }: DailyExpenseDetailProps) {
+  // State filter periode, tanggal acuan, range tanggal kustom, dan kategori
   const [periodFilter, setPeriodFilter] = useState<ExpensePeriodFilter>("all");
   const [selectedDate, setSelectedDate] = useState<string>(todayWib);
+  const [startDate, setStartDate] = useState<string>(todayWib);
+  const [endDate, setEndDate] = useState<string>(todayWib);
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
+  // State data tabel & status aksi
   const [rows, setRows] = useState<ExpenseDetailRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<number | string | null>(null);
@@ -82,7 +97,7 @@ export default function DailyExpenseDetail({
     message: string;
   } | null>(null);
 
-  // State pop up form tambah pengeluaran
+  // State modal pop-up tambah pengeluaran
   const [modalOpen, setModalOpen] = useState(false);
   const [itemName, setItemName] = useState("");
   const [category, setCategory] = useState<"bahan_harian" | "perlengkapan">(
@@ -94,12 +109,15 @@ export default function DailyExpenseDetail({
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
 
+  // Sinkronkan tanggal acuan & default range awal saat `todayWib` tersedia
   useEffect(() => {
-    if (todayWib && !selectedDate) {
-      setSelectedDate(todayWib);
-    }
-  }, [todayWib, selectedDate]);
+    if (!todayWib) return;
+    if (!selectedDate) setSelectedDate(todayWib);
+    if (!startDate) setStartDate(todayWib);
+    if (!endDate) setEndDate(todayWib);
+  }, [todayWib, selectedDate, startDate, endDate]);
 
+  // Mengambil seluruh catatan pengeluaran dari Supabase
   const loadRows = useCallback(async () => {
     setLoading(true);
     setFeedback(null);
@@ -129,6 +147,17 @@ export default function DailyExpenseDetail({
     loadRows();
   }, [loadRows]);
 
+  // Normalisasi batas range agar tetap valid walau user memilih tanggal terbalik
+  const normalizedRange = useMemo(() => {
+    const rawStart = startDate || "";
+    const rawEnd = endDate || "";
+    if (rawStart && rawEnd && rawStart > rawEnd) {
+      return { start: rawEnd, end: rawStart };
+    }
+    return { start: rawStart, end: rawEnd };
+  }, [startDate, endDate]);
+
+  // Filter data berdasarkan periode (semua, harian, mingguan, bulanan, range) dalam WIB
   const periodFilteredRows = useMemo(() => {
     const anchor = selectedDate || todayWib;
     const weekRange = getWibWeekRange(anchor);
@@ -145,10 +174,17 @@ export default function DailyExpenseDetail({
       if (periodFilter === "monthly") {
         return monthPrefix ? wibDate.startsWith(monthPrefix) : true;
       }
+      if (periodFilter === "range") {
+        const { start, end } = normalizedRange;
+        if (start && wibDate < start) return false;
+        if (end && wibDate > end) return false;
+        return true;
+      }
       return true;
     });
-  }, [rows, periodFilter, selectedDate, todayWib]);
+  }, [rows, periodFilter, selectedDate, todayWib, normalizedRange]);
 
+  // Pisahkan data menjadi dua kategori utama
   const bahanRows = useMemo(
     () => periodFilteredRows.filter((r) => r.category === "bahan_harian"),
     [periodFilteredRows]
@@ -159,6 +195,7 @@ export default function DailyExpenseDetail({
     [periodFilteredRows]
   );
 
+  // Hitung subtotal per kategori & total keseluruhan sesuai filter kategori aktif
   const totalBahan = useMemo(
     () => bahanRows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0),
     [bahanRows]
@@ -175,9 +212,12 @@ export default function DailyExpenseDetail({
     return totalBahan + totalPerlengkapan;
   }, [categoryFilter, totalBahan, totalPerlengkapan]);
 
+  // Deskripsi periode aktif pada header
   const periodCaption = useMemo(() => {
     const anchor = selectedDate || todayWib;
-    if (periodFilter === "all") return "Menampilkan seluruh catatan pengeluaran (WIB)";
+    if (periodFilter === "all") {
+      return "Menampilkan seluruh catatan pengeluaran (WIB)";
+    }
     if (periodFilter === "daily") {
       return `Filter Harian: ${formatDateId(anchor)} (WIB)`;
     }
@@ -185,10 +225,36 @@ export default function DailyExpenseDetail({
       const range = getWibWeekRange(anchor);
       return `Filter Mingguan: ${formatDateId(range.start)} – ${formatDateId(range.end)} (WIB)`;
     }
-    const [y, m] = (anchor || "").split("-");
-    return y && m ? `Filter Bulanan: ${m}/${y} (WIB)` : "Filter Bulanan (WIB)";
-  }, [periodFilter, selectedDate, todayWib]);
+    if (periodFilter === "monthly") {
+      const [y, m] = (anchor || "").split("-");
+      return y && m ? `Filter Bulanan: ${m}/${y} (WIB)` : "Filter Bulanan (WIB)";
+    }
+    const { start, end } = normalizedRange;
+    if (start && end) {
+      return `Filter Rentang: ${formatDateId(start)} – ${formatDateId(end)} (WIB)`;
+    }
+    if (start) return `Filter Rentang: mulai ${formatDateId(start)} (WIB)`;
+    if (end) return `Filter Rentang: sampai ${formatDateId(end)} (WIB)`;
+    return "Filter Rentang: semua tanggal (WIB)";
+  }, [periodFilter, selectedDate, todayWib, normalizedRange]);
 
+  // Aktifkan mode range dan pastikan ada nilai awal yang masuk akal
+  const handleSelectRangeFilter = () => {
+    setPeriodFilter("range");
+    if (!startDate && !endDate) {
+      const fallback = selectedDate || todayWib;
+      setStartDate(fallback);
+      setEndDate(fallback);
+    }
+  };
+
+  // Reset batas tanggal rentang ke hari ini (WIB)
+  const handleResetRange = () => {
+    setStartDate(todayWib);
+    setEndDate(todayWib);
+  };
+
+  // Buka modal tambah pengeluaran dengan kategori awal yang relevan
   const openModal = (presetCategory?: "bahan_harian" | "perlengkapan") => {
     setModalError(null);
     setItemName("");
@@ -197,11 +263,16 @@ export default function DailyExpenseDetail({
         (categoryFilter === "perlengkapan" ? "perlengkapan" : "bahan_harian")
     );
     setAmountInput("");
-    setExpenseDate(selectedDate || todayWib);
+    setExpenseDate(
+      periodFilter === "range"
+        ? normalizedRange.end || normalizedRange.start || todayWib
+        : selectedDate || todayWib
+    );
     setNote("");
     setModalOpen(true);
   };
 
+  // Simpan pengeluaran baru ke Supabase lalu segarkan data parent
   const handleCreateExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     setModalError(null);
@@ -255,6 +326,7 @@ export default function DailyExpenseDetail({
     }
   };
 
+  // Hapus satu baris pengeluaran berdasarkan ID
   const handleDelete = async (id: number | string) => {
     setDeletingId(id);
     setFeedback(null);
@@ -275,34 +347,32 @@ export default function DailyExpenseDetail({
     }
   };
 
+  /**
+   * Merender satu kartu grid kategori (tanpa tombol + Tambah di header)
+   * lengkap dengan kolom Catatan dan footer total yang menempel di bawah (`mt-auto`).
+   */
   const renderCategoryGrid = (
     title: string,
     badgeClass: string,
     items: ExpenseDetailRow[],
-    subtotal: number,
-    presetCategory: "bahan_harian" | "perlengkapan"
+    subtotal: number
   ) => (
-    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col">
+    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col h-full">
+      {/* Header kategori */}
       <div className="px-3.5 py-3 border-b border-slate-100 flex items-center justify-between gap-2 bg-slate-50/60">
         <div className="flex items-center gap-2 min-w-0">
-          <span className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${badgeClass}`}>
+          <span
+            className={`px-2 py-0.5 rounded-md text-[11px] font-bold ${badgeClass}`}
+          >
             {title}
           </span>
           <span className="text-[11px] text-slate-500 tabular-nums">
             {items.length} item
           </span>
         </div>
-
-        <button
-          type="button"
-          onClick={() => openModal(presetCategory)}
-          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
-        >
-          <Plus className="w-3 h-3" />
-          <span>Tambah</span>
-        </button>
       </div>
 
+      {/* Tabel item kategori */}
       <div className="overflow-x-auto flex-1">
         <table className="w-full text-left border-collapse text-xs sm:text-sm">
           <thead>
@@ -310,6 +380,7 @@ export default function DailyExpenseDetail({
               <th className="py-2 px-2.5 w-11 text-center">No.</th>
               <th className="py-2 px-2.5 w-24">Tanggal</th>
               <th className="py-2 px-2.5">Keterangan</th>
+              <th className="py-2 px-2.5">Catatan</th>
               <th className="py-2 px-2.5 text-right">Nominal</th>
               <th className="py-2 px-2 w-12 text-center">Aksi</th>
             </tr>
@@ -317,59 +388,74 @@ export default function DailyExpenseDetail({
           <tbody className="divide-y divide-slate-100">
             {loading ? (
               <tr>
-                <td colSpan={5} className="py-7 text-center text-slate-400 text-xs">
+                <td
+                  colSpan={6}
+                  className="py-7 text-center text-slate-400 text-xs"
+                >
                   <Loader2 className="w-4 h-4 animate-spin inline-block mr-1.5" />
                   Memuat data...
                 </td>
               </tr>
             ) : items.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-7 text-center text-slate-400 text-xs">
+                <td
+                  colSpan={6}
+                  className="py-7 text-center text-slate-400 text-xs"
+                >
                   Belum ada catatan {title.toLowerCase()}.
                 </td>
               </tr>
             ) : (
-              items.map((row, idx) => (
-                <tr key={row.id} className="hover:bg-slate-50/70">
-                  <td className="py-2 px-2.5 text-center font-semibold text-slate-500 tabular-nums text-xs">
-                    {idx + 1}.
-                  </td>
-                  <td className="py-2 px-2.5 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                    {formatDateId(getWibDateKey(row.expense_date))}
-                  </td>
-                  <td className="py-2 px-2.5 font-medium text-slate-800">
-                    {row.item_name || row.description || row.note || "-"}
-                  </td>
-                  <td className="py-2 px-2.5 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                    {formatRupiah(Number(row.amount) || 0)}
-                  </td>
-                  <td className="py-2 px-2 text-center">
-                    <button
-                      type="button"
-                      disabled={deletingId === row.id}
-                      onClick={() => handleDelete(row.id)}
-                      aria-label={`Hapus ${title} ${idx + 1}`}
-                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition cursor-pointer disabled:opacity-50"
+              items.map((row, idx) => {
+                // Tampilkan `description` sebagai fallback jika `note` kosong
+                const noteText =
+                  row.note?.trim() || row.description?.trim() || "-";
+
+                return (
+                  <tr key={row.id} className="hover:bg-slate-50/70">
+                    <td className="py-2 px-2.5 text-center font-semibold text-slate-500 tabular-nums text-xs">
+                      {idx + 1}.
+                    </td>
+                    <td className="py-2 px-2.5 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                      {formatDateId(getWibDateKey(row.expense_date))}
+                    </td>
+                    <td className="py-2 px-2.5 font-medium text-slate-800">
+                      {row.item_name || row.description || "-"}
+                    </td>
+                    <td
+                      className="py-2 px-2.5 text-xs text-slate-500 max-w-44 truncate"
+                      title={noteText !== "-" ? noteText : undefined}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))
+                      {noteText}
+                    </td>
+                    <td className="py-2 px-2.5 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                      {formatRupiah(Number(row.amount) || 0)}
+                    </td>
+                    <td className="py-2 px-2 text-center">
+                      <button
+                        type="button"
+                        disabled={deletingId === row.id}
+                        onClick={() => handleDelete(row.id)}
+                        aria-label={`Hapus ${title} ${idx + 1}`}
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition cursor-pointer disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })
             )}
           </tbody>
-          <tfoot>
-            <tr className="bg-slate-50 border-t border-slate-200 font-extrabold text-slate-900 text-xs sm:text-sm">
-              <td colSpan={3} className="py-2.5 px-3">
-                Total {title}
-              </td>
-              <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
-                {formatRupiah(subtotal)}
-              </td>
-              <td />
-            </tr>
-          </tfoot>
         </table>
+      </div>
+
+      {/* Footer subtotal sejajar di bagian bawah kartu */}
+      <div className="mt-auto bg-slate-50 border-t border-slate-200 px-3 py-2.5 flex items-center justify-between font-extrabold text-slate-900 text-xs sm:text-sm">
+        <span>Total {title}</span>
+        <span className="tabular-nums whitespace-nowrap pr-9">
+          {formatRupiah(subtotal)}
+        </span>
       </div>
     </div>
   );
@@ -381,6 +467,7 @@ export default function DailyExpenseDetail({
   return (
     <>
       <div className="rounded-2xl border border-slate-200 bg-white shadow-2xs overflow-hidden">
+        {/* Toolbar filter & aksi utama */}
         <div className="px-4 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
@@ -390,6 +477,7 @@ export default function DailyExpenseDetail({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Filter periode WIB + Rentang */}
             <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
               {(
                 [
@@ -412,8 +500,20 @@ export default function DailyExpenseDetail({
                   {tab.label}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={handleSelectRangeFilter}
+                className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
+                  periodFilter === "range"
+                    ? "bg-slate-900 text-white shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Rentang
+              </button>
             </div>
 
+            {/* Filter kategori */}
             <select
               aria-label="Filter kategori pengeluaran"
               value={categoryFilter}
@@ -425,7 +525,8 @@ export default function DailyExpenseDetail({
               <option value="perlengkapan">Perlengkapan</option>
             </select>
 
-            {periodFilter !== "all" && (
+            {/* Input tanggal acuan untuk harian / mingguan / bulanan */}
+            {periodFilter !== "all" && periodFilter !== "range" && (
               <input
                 type="date"
                 aria-label="Tanggal acuan filter WIB"
@@ -436,13 +537,51 @@ export default function DailyExpenseDetail({
               />
             )}
 
+            {/* Input rentang tanggal (Dari - Sampai) */}
+            {periodFilter === "range" && (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs">
+                <label className="text-[11px] font-semibold text-slate-500">
+                  Dari
+                </label>
+                <input
+                  type="date"
+                  aria-label="Tanggal mulai rentang WIB"
+                  max={endDate || todayWib || undefined}
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 cursor-pointer"
+                />
+                <label className="text-[11px] font-semibold text-slate-500">
+                  Sampai
+                </label>
+                <input
+                  type="date"
+                  aria-label="Tanggal akhir rentang WIB"
+                  min={startDate || undefined}
+                  max={todayWib || undefined}
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-slate-700 cursor-pointer"
+                />
+                <button
+                  type="button"
+                  onClick={handleResetRange}
+                  className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                >
+                  Reset
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={loadRows}
               disabled={loading}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`}
+              />
               <span>Muat Ulang</span>
             </button>
 
@@ -457,6 +596,7 @@ export default function DailyExpenseDetail({
           </div>
         </div>
 
+        {/* Notifikasi feedback sukses / error */}
         {feedback && (
           <div
             className={`mx-4 mt-3 rounded-xl px-3.5 py-2 text-xs font-medium border ${
@@ -469,9 +609,10 @@ export default function DailyExpenseDetail({
           </div>
         )}
 
+        {/* Grid 2 kolom sejajar untuk Bahan Harian & Perlengkapan */}
         <div className="p-4 space-y-4">
           <div
-            className={`grid grid-cols-1 gap-4 ${
+            className={`grid grid-cols-1 gap-4 items-stretch ${
               showBahan && showPerlengkapan ? "lg:grid-cols-2" : ""
             }`}
           >
@@ -480,8 +621,7 @@ export default function DailyExpenseDetail({
                 "Bahan Harian",
                 "bg-emerald-50 text-emerald-700 border border-emerald-200",
                 bahanRows,
-                totalBahan,
-                "bahan_harian"
+                totalBahan
               )}
 
             {showPerlengkapan &&
@@ -489,11 +629,11 @@ export default function DailyExpenseDetail({
                 "Perlengkapan",
                 "bg-amber-50 text-amber-700 border border-amber-200",
                 perlengkapanRows,
-                totalPerlengkapan,
-                "perlengkapan"
+                totalPerlengkapan
               )}
           </div>
 
+          {/* Ringkasan total keseluruhan */}
           <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 flex items-center justify-between text-xs sm:text-sm font-extrabold text-slate-900">
             <span>Total Rincian Pengeluaran</span>
             <span className="tabular-nums">{formatRupiah(totalKeseluruhan)}</span>
@@ -501,7 +641,7 @@ export default function DailyExpenseDetail({
         </div>
       </div>
 
-      {/* Pop Up Form Tambah Pengeluaran Harian */}
+      {/* Pop-up modal form tambah pengeluaran harian */}
       {modalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4"

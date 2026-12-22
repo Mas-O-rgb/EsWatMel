@@ -7,6 +7,7 @@ import {
   Wallet,
   Receipt,
   PiggyBank,
+  BadgeDollarSign,
 } from "lucide-react";
 
 import type { RecapPeriod, RecapRow as BaseRecapRow } from "@/lib/types";
@@ -46,6 +47,8 @@ interface KpiCardsProps {
   startDate?: string;
   /** Tanggal akhir rentang kustom (YYYY-MM-DD WIB) untuk mode "range". */
   endDate?: string;
+  /** Biaya operasional tambahan opsional (jika ada) untuk dikurangkan pada laba bersih. */
+  operatingCost?: number;
   /** Callback opsional bila toggle periode dirender langsung di dalam KpiCards. */
   onPeriodChange?: (period: KpiPeriod) => void;
 }
@@ -113,6 +116,7 @@ export default function KpiCards({
   todayDate,
   startDate,
   endDate,
+  operatingCost = 0,
   onPeriodChange,
 }: KpiCardsProps) {
   const { badgeLabel, dateLabel, subtitle, isTodaySelected, stats } = useMemo(() => {
@@ -216,15 +220,16 @@ export default function KpiCards({
     }
 
     const profit = revenue - expense;
+    const netProfit = profit - (Number(operatingCost) || 0);
 
     return {
       badgeLabel: badge,
       dateLabel: rangeLabel,
       subtitle: sub,
       isTodaySelected: isToday,
-      stats: { transactions, cups, revenue, expense, profit },
+      stats: { transactions, cups, revenue, expense, profit, netProfit },
     };
-  }, [rows, saleItems, period, selectedDate, todayDate, startDate, endDate]);
+  }, [rows, saleItems, period, selectedDate, todayDate, startDate, endDate, operatingCost]);
 
   // Label akhiran kartu mengikuti periode aktif
   const suffix =
@@ -274,7 +279,14 @@ export default function KpiCards({
       value: formatRupiah(stats.profit),
       icon: PiggyBank,
       iconWrap: "bg-emerald-50 text-emerald-600",
-      valueClass: "text-emerald-600",
+      valueClass: stats.profit >= 0 ? "text-emerald-600" : "text-rose-600",
+    },
+    {
+      label: `Laba bersih ${suffix}`,
+      value: formatRupiah(stats.netProfit),
+      icon: BadgeDollarSign,
+      iconWrap: "bg-teal-50 text-teal-600",
+      valueClass: stats.netProfit >= 0 ? "text-teal-700" : "text-rose-600",
     },
   ];
 
@@ -321,23 +333,31 @@ export default function KpiCards({
         </div>
       </div>
 
-      {/* Grid 5 kartu metrik KPI */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      {/* Grid 6 kartu metrik KPI: 2 kolom di HP, 3 di tablet, 6 di desktop lebar */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 xl:grid-cols-6">
         {cards.map((card) => {
           const Icon = card.icon;
           return (
             <div
               key={card.label}
-              className="flex items-center gap-3.5 rounded-2xl border border-slate-200/80 bg-white px-4 py-3.5 shadow-2xs"
+              className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0 rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 sm:px-3.5 sm:py-3.5 shadow-2xs"
             >
               <div
-                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${card.iconWrap}`}
+                className={`flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl ${card.iconWrap}`}
               >
-                <Icon className="h-5 w-5" />
+                <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
-              <div className="min-w-0">
-                <p className="truncate text-xs text-slate-500">{card.label}</p>
-                <p className={`mt-0.5 text-lg font-bold tabular-nums ${card.valueClass}`}>
+              <div className="min-w-0 w-full">
+                <p
+                  className="truncate text-[11px] sm:text-xs text-slate-500"
+                  title={card.label}
+                >
+                  {card.label}
+                </p>
+                <p
+                  className={`mt-0.5 truncate text-sm sm:text-base font-bold tabular-nums ${card.valueClass}`}
+                  title={card.value}
+                >
                   {card.value}
                 </p>
               </div>

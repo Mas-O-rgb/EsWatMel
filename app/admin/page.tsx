@@ -13,8 +13,8 @@ import CashflowChart from "@/components/dashboard/CashflowChart";
 import RecapTable from "@/components/dashboard/RecapTable";
 import ProductManager from "@/components/admin/ProductManager";
 import TopProductsChart, { TopProductsSaleEntry } from "@/components/dashboard/TopProductsChart";
-import DailyLedgerManager from "@/components/admin/DailyLedgerManager";
 import DailyExpenseDetail from "@/components/admin/DailyExpenseDetail";
+import DailySalesDetail from "@/components/admin/DailySalesDetail";
 
 interface RawTransactionItem {
   transaction_id: number;
@@ -43,6 +43,7 @@ type DashboardRecapRow = RecapRow & {
   expense: number;
 };
 
+// Mengambil tanggal hari ini dalam format YYYY-MM-DD (WIB)
 function getTodayWibDateKey(): string {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Jakarta",
@@ -52,6 +53,7 @@ function getTodayWibDateKey(): string {
   }).format(new Date());
 }
 
+// Mengelompokkan tanggal ke kunci periode (harian, awal pekan Senin, atau awal bulan) dalam WIB
 function getJakartaPeriodKey(dateInput: string, period: RecapPeriod): string {
   if (!dateInput) return "";
 
@@ -80,16 +82,23 @@ function getJakartaPeriodKey(dateInput: string, period: RecapPeriod): string {
 export default function AdminPage() {
   const router = useRouter();
 
+  // State tanggal & identitas sesi admin
   const [todayWib, setTodayWib] = useState<string>("");
   const [adminName, setAdminName] = useState<string>("Admin");
   const [userId, setUserId] = useState<string | null>(null);
+
+  // State navigasi sidebar & drawer mobile/tablet
   const [activeSection, setActiveSection] = useState<AdminSection>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+
+  // State filter periode & mode grafik
   const [period, setPeriod] = useState<KpiPeriod>("all");
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [rangeStart, setRangeStart] = useState<string>("");
   const [rangeEnd, setRangeEnd] = useState<string>("");
   const [trendMode, setTrendMode] = useState<TrendMode>("pendapatan");
+
+  // State data utama dari Supabase
   const [transactions, setTransactions] = useState<RawTransaction[]>([]);
   const [expenses, setExpenses] = useState<RawExpense[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -99,6 +108,7 @@ export default function AdminPage() {
   const chartPeriod: RecapPeriod =
     period === "all" || period === "range" ? "daily" : period;
 
+  // Memuat transaksi, pengeluaran, produk, dan item transaksi secara paralel
   const loadAdminData = useCallback(async () => {
     setLoading(true);
     try {
@@ -128,6 +138,7 @@ export default function AdminPage() {
     }
   }, []);
 
+  // Inisialisasi tanggal WIB & sesi pengguna di sisi klien
   useEffect(() => {
     const currentWib = getTodayWibDateKey();
     setTodayWib(currentWib);
@@ -142,6 +153,7 @@ export default function AdminPage() {
     loadAdminData();
   }, [loadAdminData]);
 
+  // Rekap teragregasi sesuai periode grafik aktif
   const recapRows: DashboardRecapRow[] = useMemo(() => {
     const map = new Map<string, DashboardRecapRow>();
 
@@ -199,6 +211,7 @@ export default function AdminPage() {
       .sort((a, b) => b.periode.localeCompare(a.periode));
   }, [transactions, expenses, chartPeriod]);
 
+  // Rekap harian khusus untuk perhitungan KPI yang akurat di semua mode filter
   const dailyRecapRows: DashboardRecapRow[] = useMemo(() => {
     const map = new Map<string, DashboardRecapRow>();
 
@@ -256,6 +269,7 @@ export default function AdminPage() {
       .sort((a, b) => b.periode.localeCompare(a.periode));
   }, [transactions, expenses]);
 
+  // Rentang tanggal aktif WIB untuk menyaring transaksi, metode bayar, dan produk terlaris
   const activeWibRange = useMemo<{ startKey: string; endKey: string } | null>(() => {
     if (period === "all") return null;
 
@@ -412,19 +426,25 @@ export default function AdminPage() {
   };
 
   const headerTitle =
-    activeSection === "overview"
-      ? "Ringkasan & Grafik"
-      : activeSection === "recap"
-      ? "Tabel Rekap Keuangan"
-      : activeSection === "expenses"
-      ? "Rincian Pengeluaran"
-      : "Varian Es WatMel";
+  activeSection === "overview"
+    ? "Ringkasan & Grafik"
+    : activeSection === "recap"
+    ? "Tabel Rekap Keuangan"
+    : activeSection === "sales"
+    ? "Rincian Penjualan"
+    : activeSection === "expenses"
+    ? "Rincian Pengeluaran"
+    : "Varian Es WatMel";
 
   return (
-    <div className="min-h-screen flex bg-slate-50/90 text-slate-800">
+    // Cegah overflow horizontal global pada HP & tablet
+    <div className="min-h-screen flex bg-slate-50/90 text-slate-800 overflow-x-clip">
       <AdminSidebar
         activeSection={activeSection}
-        onSelectSection={setActiveSection}
+        onSelectSection={(sec) => {
+          setActiveSection(sec);
+          setMobileMenuOpen(false);
+        }}
         adminName={adminName}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
@@ -433,14 +453,15 @@ export default function AdminPage() {
       />
 
       <div className="flex-1 min-w-0 flex flex-col">
+        {/* Header sticky dengan tombol drawer untuk layar < lg */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-xs border-b border-slate-200/80 print:hidden">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+          <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Buka menu sidebar"
-                className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="lg:hidden p-2 rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0 touch-manipulation"
               >
                 <Menu className="w-4 h-4" />
               </button>
@@ -449,7 +470,9 @@ export default function AdminPage() {
                 <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
                   {headerTitle}
                 </h1>
-                <p className="text-[11px] text-slate-500 truncate">Dashboard Admin Es WatMel</p>
+                <p className="text-[11px] text-slate-500 truncate">
+                  Dashboard Admin Es WatMel
+                </p>
               </div>
             </div>
 
@@ -457,7 +480,7 @@ export default function AdminPage() {
               type="button"
               onClick={loadAdminData}
               disabled={loading}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shrink-0 touch-manipulation"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
               <span>Refresh</span>
@@ -465,17 +488,25 @@ export default function AdminPage() {
           </div>
         </header>
 
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-3.5 bg-white">
-          {loading && transactions.length === 0 && expenses.length === 0 && products.length === 0 ? (
+        <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto px-3 sm:px-6 py-3.5 sm:py-4 space-y-3.5 bg-white">
+          {loading &&
+          transactions.length === 0 &&
+          expenses.length === 0 &&
+          products.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 gap-3">
               <Loader2 className="w-8 h-8 animate-spin text-rose-600" />
-              <p className="text-xs sm:text-sm text-slate-500">Memuat data dashboard admin...</p>
+              <p className="text-xs sm:text-sm text-slate-500">
+                Memuat data dashboard admin...
+              </p>
             </div>
+            ) : activeSection === "sales" ? (
+  <DailySalesDetail todayWib={todayWib} />
           ) : activeSection === "overview" ? (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-lg bg-white border border-slate-200 p-0.5 shadow-2xs">
+              {/* Toolbar periode & cetak: scroll horizontal aman di HP sempit, wrap rapi di tablet */}
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 print:hidden">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
+                  <div className="inline-flex max-w-full overflow-x-auto rounded-lg bg-white border border-slate-200 p-0.5 shadow-2xs shrink-0">
                     {(
                       [
                         { id: "daily", label: "Harian" },
@@ -489,7 +520,7 @@ export default function AdminPage() {
                         key={tab.id}
                         type="button"
                         onClick={() => setPeriod(tab.id)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer ${
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer shrink-0 touch-manipulation ${
                           period === tab.id
                             ? "bg-blue-600 text-white"
                             : "text-slate-600 hover:text-slate-900"
@@ -508,7 +539,7 @@ export default function AdminPage() {
                         max={rangeEnd || todayWib || undefined}
                         value={rangeStart}
                         onChange={(e) => setRangeStart(e.target.value || todayWib)}
-                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer"
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer"
                       />
                       <span className="text-xs text-slate-400">s/d</span>
                       <input
@@ -518,7 +549,7 @@ export default function AdminPage() {
                         max={todayWib || undefined}
                         value={rangeEnd}
                         onChange={(e) => setRangeEnd(e.target.value || todayWib)}
-                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer"
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer"
                       />
                     </div>
                   ) : period !== "all" ? (
@@ -540,7 +571,7 @@ export default function AdminPage() {
                       <button
                         type="button"
                         onClick={() => setSelectedDate(todayWib)}
-                        className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition cursor-pointer"
+                        className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition cursor-pointer shrink-0 touch-manipulation"
                       >
                         Hari ini
                       </button>
@@ -550,7 +581,7 @@ export default function AdminPage() {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs shrink-0 self-start sm:self-auto touch-manipulation"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Cetak Laporan</span>
@@ -567,7 +598,8 @@ export default function AdminPage() {
                 endDate={rangeEnd}
               />
 
-              <div className="flex flex-wrap items-center gap-1.5 print:hidden">
+              {/* Mode grafik tren */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 print:hidden">
                 {(
                   [
                     { id: "pendapatan", label: "Pendapatan" },
@@ -581,7 +613,7 @@ export default function AdminPage() {
                       key={modeItem.id}
                       type="button"
                       onClick={() => setTrendMode(modeItem.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer shrink-0 touch-manipulation ${
                         active
                           ? "bg-blue-600 text-white shadow-2xs"
                           : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
@@ -593,22 +625,37 @@ export default function AdminPage() {
                 })}
               </div>
 
-              <TrendLineChart rows={filteredRecapRows} period={chartPeriod} mode={trendMode} />
+              {/* Grid 2 kolom bersebelahan: Pendapatan Harian & Donut Metode Pembayaran */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch min-w-0">
+                <div className="min-w-0 lg:col-span-7">
+                  <TrendLineChart
+                    rows={filteredRecapRows}
+                    period={chartPeriod}
+                    mode={trendMode}
+                  />
+                </div>
+                <div className="min-w-0 lg:col-span-5">
+                  <PaymentMethodChart items={paymentStats} />
+                </div>
+              </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-                <PaymentMethodChart items={paymentStats} />
+              {/* Grafik arus kas di baris tersendiri agar batang tetap lega */}
+              <div className="min-w-0">
                 <CashflowChart rows={filteredRecapRows} period={chartPeriod} />
               </div>
 
-              <TopProductsChart
-                entries={topProductEntries}
-                catalogProducts={products}
-                maxProducts={6}
-                period={period}
-                selectedDate={selectedDate}
-                startDate={rangeStart}
-                endDate={rangeEnd}
-              />
+              {/* Heatmap produk terlaris */}
+              <div className="min-w-0">
+                <TopProductsChart
+                  entries={topProductEntries}
+                  catalogProducts={products}
+                  maxProducts={6}
+                  period={period}
+                  selectedDate={selectedDate}
+                  startDate={rangeStart}
+                  endDate={rangeEnd}
+                />
+              </div>
             </>
           ) : activeSection === "expenses" ? (
             <DailyExpenseDetail

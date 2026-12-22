@@ -11,7 +11,7 @@ import {
   X,
 } from "lucide-react";
 
-export type AdminSection = "overview" | "recap" | "products" | "expenses";
+export type AdminSection = "overview" | "recap" | "sales" | "products" | "expenses";
 
 interface AdminSidebarProps {
   activeSection: AdminSection;
@@ -50,6 +50,12 @@ const NAV_ITEMS: NavItem[] = [
     subtitle: "Atur menu & harga",
     icon: CupSoda,
   },
+  {
+  id: "sales",
+  label: "Rincian Penjualan",
+  subtitle: "Catatan transaksi kasir",
+  icon: ReceiptText, // import dari lucide-react
+},
   {
     id: "expenses",
     label: "Rincian Pengeluaran",

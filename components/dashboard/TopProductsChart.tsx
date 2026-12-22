@@ -30,6 +30,15 @@ interface TopProductsChartProps {
 type BucketMode = "daily" | "weekly" | "monthly";
 type GradationLevel = "empty" | "sedikit" | "lumayan_sedikit" | "lumayan_banyak" | "banyak";
 
+// Palet warna inline agar konsisten di layar maupun saat cetak laporan
+const GRADATION_STYLE: Record<GradationLevel, { bg: string; fg: string; label: string }> = {
+  empty: { bg: "#f1f5f9", fg: "#94a3b8", label: "Kosong" },
+  sedikit: { bg: "#e0f2fe", fg: "#334155", label: "Sedikit" },
+  lumayan_sedikit: { bg: "#7dd3fc", fg: "#0f172a", label: "Lumayan sedikit" },
+  lumayan_banyak: { bg: "#3b82f6", fg: "#ffffff", label: "Lumayan banyak" },
+  banyak: { bg: "#1d4ed8", fg: "#ffffff", label: "Banyak" },
+};
+
 const BULAN_INDO_SINGKAT = [
   "Jan",
   "Feb",
@@ -327,33 +336,13 @@ export default function TopProductsChart({
     };
   }, [entries, catalogProducts, maxProducts, period, selectedDate, startDate, endDate, compact]);
 
-  const getGradation = (score: number): {
-    level: GradationLevel;
-    label: string;
-    className: string;
-  } => {
-    if (score <= 0) {
-      return { level: "empty", label: "Kosong", className: "bg-slate-100 text-slate-400" };
-    }
+  const getGradation = (score: number): GradationLevel => {
+    if (score <= 0) return "empty";
     const ratio = score / maxScore;
-    if (ratio >= 0.75) {
-      return { level: "banyak", label: "Banyak", className: "bg-blue-700 text-white" };
-    }
-    if (ratio >= 0.5) {
-      return {
-        level: "lumayan_banyak",
-        label: "Lumayan banyak",
-        className: "bg-blue-500 text-white",
-      };
-    }
-    if (ratio >= 0.25) {
-      return {
-        level: "lumayan_sedikit",
-        label: "Lumayan sedikit",
-        className: "bg-sky-300 text-slate-900",
-      };
-    }
-    return { level: "sedikit", label: "Sedikit", className: "bg-sky-100 text-slate-700" };
+    if (ratio >= 0.75) return "banyak";
+    if (ratio >= 0.5) return "lumayan_banyak";
+    if (ratio >= 0.25) return "lumayan_sedikit";
+    return "sedikit";
   };
 
   const activeDetail = useMemo(() => {
@@ -361,7 +350,7 @@ export default function TopProductsChart({
     const topRow = matrixRows[0];
     if (!topRow || topRow.cells.length === 0) return null;
     const last = topRow.cells[topRow.cells.length - 1];
-    const grad = getGradation(last.score);
+    const level = getGradation(last.score);
     return {
       productId: topRow.id,
       productName: topRow.name,
@@ -369,16 +358,16 @@ export default function TopProductsChart({
       cups: last.cups,
       txCount: last.txCount,
       score: last.score,
-      levelLabel: grad.label,
+      levelLabel: GRADATION_STYLE[level].label,
     };
   }, [selectedCell, matrixRows, maxScore]);
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-2xs space-y-2.5">
+    <div className="bg-white rounded-xl border border-slate-200/90 p-3.5 shadow-2xs space-y-2.5 print:break-inside-avoid">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-xs sm:text-sm font-bold text-slate-900">Top Products</h3>
-          <p className="text-[11px] text-slate-400">
+          <p className="text-[11px] text-slate-400 print:hidden">
             Mengikuti filter periode utama • Sentuh kotak di HP/tablet untuk melihat detail
           </p>
         </div>
@@ -387,7 +376,7 @@ export default function TopProductsChart({
           type="button"
           onClick={() => setCompact((v) => !v)}
           aria-label="Ubah jumlah kolom"
-          className="h-7 w-7 rounded-md border border-slate-200 flex items-center justify-center text-slate-500 hover:bg-slate-50 transition cursor-pointer touch-manipulation"
+          className="h-7 w-7 rounded-md border border-slate-200 flex items-center justify-center text-slate-500 hover:bg-slate-50 transition cursor-pointer touch-manipulation print:hidden"
         >
           <Maximize2 className="w-3 h-3" />
         </button>
@@ -446,7 +435,8 @@ export default function TopProductsChart({
                 style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }}
               >
                 {row.cells.map((cell) => {
-                  const grad = getGradation(cell.score);
+                  const level = getGradation(cell.score);
+                  const styleSpec = GRADATION_STYLE[level];
                   const isSelected =
                     selectedCell?.productId === row.id && selectedCell?.colKey === cell.key;
 
@@ -462,13 +452,14 @@ export default function TopProductsChart({
                           cups: cell.cups,
                           txCount: cell.txCount,
                           score: cell.score,
-                          levelLabel: grad.label,
+                          levelLabel: styleSpec.label,
                         })
                       }
-                      title={`${row.name} (${formatFullDateIndo(cell.key, bucketMode)}): ${cell.cups} cup • ${cell.txCount} tx (${grad.label})`}
-                      className={`h-6 rounded-sm text-[10px] font-bold tabular-nums flex items-center justify-center transition cursor-pointer touch-manipulation ${
-                        grad.className
-                      } ${isSelected ? "ring-2 ring-slate-900/70 scale-[1.03]" : ""}`}
+                      title={`${row.name} (${formatFullDateIndo(cell.key, bucketMode)}): ${cell.cups} cup • ${cell.txCount} tx (${styleSpec.label})`}
+                      style={{ backgroundColor: styleSpec.bg, color: styleSpec.fg }}
+                      className={`h-6 rounded-sm text-[10px] font-bold tabular-nums flex items-center justify-center transition cursor-pointer touch-manipulation print:border print:border-slate-300 ${
+                        isSelected ? "ring-2 ring-slate-900/70 scale-[1.03]" : ""
+                      }`}
                     >
                       {cell.cups > 0 ? cell.cups : ""}
                     </button>
@@ -483,22 +474,22 @@ export default function TopProductsChart({
       {/* Legenda gradasi 4 tingkat */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-[10px] text-slate-500">
         <div className="flex flex-wrap items-center gap-2.5">
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-xs bg-sky-100 border border-sky-200" />
-            <span>Sedikit</span>
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-xs bg-sky-300" />
-            <span>Lumayan sedikit</span>
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-xs bg-blue-500" />
-            <span>Lumayan banyak</span>
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-xs bg-blue-700" />
-            <span>Banyak</span>
-          </span>
+          {(
+            [
+              ["sedikit", "Sedikit"],
+              ["lumayan_sedikit", "Lumayan sedikit"],
+              ["lumayan_banyak", "Lumayan banyak"],
+              ["banyak", "Banyak"],
+            ] as const
+          ).map(([lvl, text]) => (
+            <span key={lvl} className="inline-flex items-center gap-1">
+              <span
+                className="w-2.5 h-2.5 rounded-xs print:border print:border-slate-300"
+                style={{ backgroundColor: GRADATION_STYLE[lvl].bg }}
+              />
+              <span>{text}</span>
+            </span>
+          ))}
         </div>
         <span>Skor: cup + transaksi</span>
       </div>
