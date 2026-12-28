@@ -6,7 +6,6 @@ import {
   CupSoda,
   Wallet,
   Receipt,
-  PiggyBank,
   BadgeDollarSign,
 } from "lucide-react";
 
@@ -49,8 +48,6 @@ interface KpiCardsProps {
   endDate?: string;
   /** Biaya operasional tambahan opsional (jika ada) untuk dikurangkan pada laba bersih. */
   operatingCost?: number;
-  /** Callback opsional bila toggle periode dirender langsung di dalam KpiCards. */
-  onPeriodChange?: (period: KpiPeriod) => void;
 }
 
 const TIME_ZONE = "Asia/Jakarta";
@@ -59,7 +56,6 @@ const TIME_ZONE = "Asia/Jakarta";
 function toJakartaDateKey(input: string | Date): string {
   if (typeof input === "string") {
     const trimmed = input.trim();
-    // Jika sudah berformat YYYY-MM-DD, kembalikan langsung agar tidak bergeser zona waktu
     if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
   }
 
@@ -111,20 +107,17 @@ function formatRupiah(value: number): string {
 export default function KpiCards({
   rows = [],
   saleItems = [],
-  period = "daily",
+  period = "all",
   selectedDate,
   todayDate,
   startDate,
   endDate,
   operatingCost = 0,
-  onPeriodChange,
 }: KpiCardsProps) {
-  const { badgeLabel, dateLabel, subtitle, isTodaySelected, stats } = useMemo(() => {
-    // Gunakan todayDate dari parent (hasil useEffect di client) agar tidak memanggil new Date() saat prerender
+  const { dateLabel, isTodaySelected, stats } = useMemo(() => {
     const todayKey =
       todayDate && /^\d{4}-\d{2}-\d{2}$/.test(todayDate) ? todayDate : "";
 
-    // Pakai tanggal pilihan user jika valid, jika tidak fallback ke todayKey
     const anchorKey =
       selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(selectedDate)
         ? selectedDate
@@ -137,56 +130,39 @@ export default function KpiCards({
 
     let startKey = anchorKey;
     let endKey = anchorKey;
-    let badge = "Per Hari";
-    let rangeLabel = anchorKey ? `${formatIndoDate(anchorKey)} (WIB)` : "Memuat tanggal...";
-    let sub = !anchorKey
-      ? "Menyinkronkan zona waktu WIB"
-      : isToday
-      ? "Khusus tanggal hari ini"
-      : `Khusus tanggal ${formatIndoDate(anchorKey)}`;
+    let rangeLabel = anchorKey
+      ? `${formatIndoDate(anchorKey)}`
+      : "Memuat tanggal...";
 
     if (period === "all") {
-      // Mode "all": hitung seluruh transaksi & pengeluaran dari awal operasional tanpa batas tanggal
-      badge = "Semua Waktu";
       rangeLabel = "Sejak awal penjualan";
-      sub = "Akumulasi seluruh transaksi";
     } else if (period === "weekly") {
-      // Mode "weekly": jendela 7 hari kalender WIB hingga tanggal acuan
       startKey = weekStartKey;
       endKey = anchorKey;
-      badge = "Mingguan";
       rangeLabel =
         startKey && endKey
-          ? `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)} (WIB)`
+          ? `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)}`
           : "Memuat rentang mingguan...";
-      sub = isToday ? "7 hari terakhir" : "7 hari hingga tanggal dipilih";
     } else if (period === "monthly") {
-      // Mode "monthly": awal bulan berjalan WIB hingga tanggal acuan
       startKey = monthStartKey;
       endKey = anchorKey;
-      badge = "Bulanan";
       rangeLabel =
         startKey && endKey
-          ? `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)} (WIB)`
+          ? `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)}`
           : "Memuat rentang bulanan...";
-      sub = isToday ? "Akumulasi bulan berjalan" : "Akumulasi hingga tanggal dipilih";
     } else if (period === "range") {
-      // Mode "range": normalisasi urutan start/end agar tetap valid bila user memilih terbalik
       const rawStart =
         startDate && /^\d{4}-\d{2}-\d{2}$/.test(startDate) ? startDate : anchorKey;
       const rawEnd =
         endDate && /^\d{4}-\d{2}-\d{2}$/.test(endDate) ? endDate : rawStart;
       startKey = rawStart <= rawEnd ? rawStart : rawEnd;
       endKey = rawStart <= rawEnd ? rawEnd : rawStart;
-      badge = "Rentang";
       rangeLabel =
         startKey && endKey
-          ? `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)} (WIB)`
+          ? `${formatIndoDate(startKey)} – ${formatIndoDate(endKey)}`
           : "Pilih rentang tanggal...";
-      sub = "Akumulasi rentang tanggal dipilih";
     }
 
-    // Cek apakah tanggal berada dalam rentang aktif (selalu true jika mode "all")
     const inRange = (dateStr: string) => {
       if (period === "all") return true;
       if (!startKey || !endKey) return false;
@@ -198,7 +174,6 @@ export default function KpiCards({
     let revenue = 0;
     let expense = 0;
 
-    // Akumulasi metrik transaksi, pendapatan, dan pengeluaran dari baris rekap harian
     for (const row of rows) {
       const rawDate = row.date ?? row.day ?? row.periodKey ?? row.label ?? "";
       if (period !== "all" && (!rawDate || !inRange(rawDate))) continue;
@@ -207,14 +182,12 @@ export default function KpiCards({
       expense += Number(row.expense) || 0;
     }
 
-    // Akumulasi total cup dari item penjualan pada rentang yang sama
     let cups = 0;
     for (const item of saleItems) {
       if (period !== "all" && (!item.date || !inRange(item.date))) continue;
       cups += Number(item.quantity) || 0;
     }
 
-    // Cegah cup nyangkut jika memang tidak ada transaksi di rentang tersebut
     if (transactions === 0) {
       cups = 0;
     }
@@ -223,15 +196,12 @@ export default function KpiCards({
     const netProfit = profit - (Number(operatingCost) || 0);
 
     return {
-      badgeLabel: badge,
       dateLabel: rangeLabel,
-      subtitle: sub,
       isTodaySelected: isToday,
       stats: { transactions, cups, revenue, expense, profit, netProfit },
     };
   }, [rows, saleItems, period, selectedDate, todayDate, startDate, endDate, operatingCost]);
 
-  // Label akhiran kartu mengikuti periode aktif
   const suffix =
     period === "all"
       ? "keseluruhan"
@@ -275,13 +245,6 @@ export default function KpiCards({
       valueClass: "text-rose-600",
     },
     {
-      label: `Laba kotor ${suffix}`,
-      value: formatRupiah(stats.profit),
-      icon: PiggyBank,
-      iconWrap: "bg-emerald-50 text-emerald-600",
-      valueClass: stats.profit >= 0 ? "text-emerald-600" : "text-rose-600",
-    },
-    {
       label: `Laba bersih ${suffix}`,
       value: formatRupiah(stats.netProfit),
       icon: BadgeDollarSign,
@@ -292,70 +255,34 @@ export default function KpiCards({
 
   return (
     <section className="space-y-3">
-      {/* Baris informasi badge periode & rentang tanggal WIB */}
+      {/* Label rentang tanggal WIB aktif */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center rounded-md bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white">
-            {badgeLabel}
-          </span>
-          <span className="text-sm font-medium text-slate-700">{dateLabel}</span>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {/* Toggle periode opsional (otomatis tersembunyi jika parent tidak mengirim onPeriodChange) */}
-          {onPeriodChange && (
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
-              {(
-                [
-                  { id: "daily", label: "Harian" },
-                  { id: "weekly", label: "Mingguan" },
-                  { id: "monthly", label: "Bulanan" },
-                  { id: "range", label: "Range" },
-                  { id: "all", label: "Semua" },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onPeriodChange(item.id)}
-                  className={`rounded-md px-2.5 py-1 font-medium transition cursor-pointer ${
-                    period === item.id
-                      ? "bg-blue-600 text-white"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          )}
-          <span className="text-xs text-slate-400">{subtitle}</span>
-        </div>
+        <span className="text-sm font-medium text-slate-700">{dateLabel}</span>
       </div>
 
-      {/* Grid 6 kartu metrik KPI: 2 kolom di HP, 3 di tablet, 6 di desktop lebar */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {/* Grid 5 kartu metrik KPI */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3 lg:grid-cols-5 print:grid-cols-5">
         {cards.map((card) => {
           const Icon = card.icon;
           return (
             <div
               key={card.label}
-              className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-3 min-w-0 rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 sm:px-3.5 sm:py-3.5 shadow-2xs"
+              className="flex flex-col sm:flex-row items-start sm:items-center gap-2 sm:gap-2.5 min-w-0 rounded-xl sm:rounded-2xl border border-slate-200/80 bg-white px-3 py-2.5 sm:px-3 sm:py-3 shadow-2xs print:break-inside-avoid"
             >
               <div
-                className={`flex h-8 w-8 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg sm:rounded-xl ${card.iconWrap}`}
+                className={`flex h-8 w-8 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg sm:rounded-xl ${card.iconWrap}`}
               >
-                <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
+                <Icon className="h-4 w-4" />
               </div>
               <div className="min-w-0 w-full">
                 <p
-                  className="truncate text-[11px] sm:text-xs text-slate-500"
+                  className="truncate text-[11px] text-slate-500"
                   title={card.label}
                 >
                   {card.label}
                 </p>
                 <p
-                  className={`mt-0.5 truncate text-sm sm:text-base font-bold tabular-nums ${card.valueClass}`}
+                  className={`mt-0.5 truncate text-sm font-bold tabular-nums ${card.valueClass}`}
                   title={card.value}
                 >
                   {card.value}

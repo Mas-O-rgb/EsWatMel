@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Menu, Printer, RefreshCw } from "lucide-react";
+import { Loader2, Menu, RefreshCw } from "lucide-react";
 import { supabase } from "@/lib/supabaseClient";
 import { Product, RecapPeriod, RecapRow } from "@/lib/types";
 import AdminSidebar, { AdminSection } from "@/components/layout/AdminSidebar";
@@ -10,11 +10,12 @@ import KpiCards, { DailySaleItem, KpiPeriod } from "@/components/dashboard/KpiCa
 import TrendLineChart, { TrendMode } from "@/components/dashboard/TrendLineChart";
 import PaymentMethodChart, { PaymentStatItem } from "@/components/dashboard/PaymentMethodChart";
 import CashflowChart from "@/components/dashboard/CashflowChart";
-import RecapTable from "@/components/dashboard/RecapTable";
+import RecapTable, { RecapTableMode } from "@/components/dashboard/RecapTable";
 import ProductManager from "@/components/admin/ProductManager";
 import TopProductsChart, { TopProductsSaleEntry } from "@/components/dashboard/TopProductsChart";
 import DailyExpenseDetail from "@/components/admin/DailyExpenseDetail";
 import DailySalesDetail from "@/components/admin/DailySalesDetail";
+import DashboardFilterBar from "@/components/dashboard/DashboardFilterBar";
 
 interface RawTransactionItem {
   transaction_id: number;
@@ -41,6 +42,14 @@ type DashboardRecapRow = RecapRow & {
   transactions: number;
   revenue: number;
   expense: number;
+};
+
+const HEADER_TITLES: Record<AdminSection, string> = {
+  overview: "Ringkasan & Grafik",
+  recap: "Tabel Rekap Keuangan",
+  sales: "Rincian Penjualan",
+  expenses: "Rincian Pengeluaran",
+  products: "Varian Es WatMel",
 };
 
 // Mengambil tanggal hari ini dalam format YYYY-MM-DD (WIB)
@@ -91,12 +100,13 @@ export default function AdminPage() {
   const [activeSection, setActiveSection] = useState<AdminSection>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
-  // State filter periode & mode grafik
+  // State filter periode, mode grafik, & mode tabel rekap
   const [period, setPeriod] = useState<KpiPeriod>("all");
   const [selectedDate, setSelectedDate] = useState<string>("");
   const [rangeStart, setRangeStart] = useState<string>("");
   const [rangeEnd, setRangeEnd] = useState<string>("");
-  const [trendMode, setTrendMode] = useState<TrendMode>("pendapatan");
+  const [trendMode, setTrendMode] = useState<TrendMode>("perbandingan");
+  const [recapMode, setRecapMode] = useState<RecapTableMode>("daily");
 
   // State data utama dari Supabase
   const [transactions, setTransactions] = useState<RawTransaction[]>([]);
@@ -153,121 +163,84 @@ export default function AdminPage() {
     loadAdminData();
   }, [loadAdminData]);
 
+  // Helper agregasi transaksi & pengeluaran per kunci periode WIB
+  const buildAggregatedRows = useCallback(
+    (targetPeriod: RecapPeriod): DashboardRecapRow[] => {
+      const map = new Map<string, DashboardRecapRow>();
+
+      const ensureRow = (key: string): DashboardRecapRow => {
+        let existing = map.get(key);
+        if (!existing) {
+          existing = {
+            periode: key,
+            date: key,
+            jumlah_transaksi: 0,
+            transactions: 0,
+            pemasukan: 0,
+            revenue: 0,
+            pengeluaran_bahan_harian: 0,
+            pengeluaran_perlengkapan: 0,
+            total_pengeluaran: 0,
+            expense: 0,
+            selisih_bersih: 0,
+          };
+          map.set(key, existing);
+        }
+        return existing;
+      };
+
+      for (const tx of transactions) {
+        const key = getJakartaPeriodKey(tx.sold_at, targetPeriod);
+        if (!key) continue;
+        const row = ensureRow(key);
+        const amount = Number(tx.total_amount) || 0;
+        row.jumlah_transaksi += 1;
+        row.transactions += 1;
+        row.pemasukan += amount;
+        row.revenue += amount;
+      }
+
+      for (const exp of expenses) {
+        const key = getJakartaPeriodKey(exp.expense_date, targetPeriod);
+        if (!key) continue;
+        const row = ensureRow(key);
+        const amt = Number(exp.amount) || 0;
+        if (exp.category === "bahan_harian") {
+          row.pengeluaran_bahan_harian += amt;
+        } else {
+          row.pengeluaran_perlengkapan += amt;
+        }
+        row.total_pengeluaran += amt;
+        row.expense += amt;
+      }
+
+      return Array.from(map.values())
+        .map((row) => ({
+          ...row,
+          selisih_bersih: row.pemasukan - row.total_pengeluaran,
+        }))
+        .sort((a, b) => b.periode.localeCompare(a.periode));
+    },
+    [transactions, expenses]
+  );
+
   // Rekap teragregasi sesuai periode grafik aktif
-  const recapRows: DashboardRecapRow[] = useMemo(() => {
-    const map = new Map<string, DashboardRecapRow>();
-
-    const ensureRow = (key: string): DashboardRecapRow => {
-      let existing = map.get(key);
-      if (!existing) {
-        existing = {
-          periode: key,
-          date: key,
-          jumlah_transaksi: 0,
-          transactions: 0,
-          pemasukan: 0,
-          revenue: 0,
-          pengeluaran_bahan_harian: 0,
-          pengeluaran_perlengkapan: 0,
-          total_pengeluaran: 0,
-          expense: 0,
-          selisih_bersih: 0,
-        };
-        map.set(key, existing);
-      }
-      return existing;
-    };
-
-    for (const tx of transactions) {
-      const key = getJakartaPeriodKey(tx.sold_at, chartPeriod);
-      if (!key) continue;
-      const row = ensureRow(key);
-      const amount = Number(tx.total_amount) || 0;
-      row.jumlah_transaksi += 1;
-      row.transactions += 1;
-      row.pemasukan += amount;
-      row.revenue += amount;
-    }
-
-    for (const exp of expenses) {
-      const key = getJakartaPeriodKey(exp.expense_date, chartPeriod);
-      if (!key) continue;
-      const row = ensureRow(key);
-      const amt = Number(exp.amount) || 0;
-      if (exp.category === "bahan_harian") {
-        row.pengeluaran_bahan_harian += amt;
-      } else {
-        row.pengeluaran_perlengkapan += amt;
-      }
-      row.total_pengeluaran += amt;
-      row.expense += amt;
-    }
-
-    return Array.from(map.values())
-      .map((row) => ({
-        ...row,
-        selisih_bersih: row.pemasukan - row.total_pengeluaran,
-      }))
-      .sort((a, b) => b.periode.localeCompare(a.periode));
-  }, [transactions, expenses, chartPeriod]);
+  const recapRows = useMemo(
+    () => buildAggregatedRows(chartPeriod),
+    [buildAggregatedRows, chartPeriod]
+  );
 
   // Rekap harian khusus untuk perhitungan KPI yang akurat di semua mode filter
-  const dailyRecapRows: DashboardRecapRow[] = useMemo(() => {
-    const map = new Map<string, DashboardRecapRow>();
+  const dailyRecapRows = useMemo(
+    () => buildAggregatedRows("daily"),
+    [buildAggregatedRows]
+  );
 
-    const ensureRow = (key: string): DashboardRecapRow => {
-      let existing = map.get(key);
-      if (!existing) {
-        existing = {
-          periode: key,
-          date: key,
-          jumlah_transaksi: 0,
-          transactions: 0,
-          pemasukan: 0,
-          revenue: 0,
-          pengeluaran_bahan_harian: 0,
-          pengeluaran_perlengkapan: 0,
-          total_pengeluaran: 0,
-          expense: 0,
-          selisih_bersih: 0,
-        };
-        map.set(key, existing);
-      }
-      return existing;
-    };
-
-    for (const tx of transactions) {
-      const key = getJakartaPeriodKey(tx.sold_at, "daily");
-      if (!key) continue;
-      const row = ensureRow(key);
-      const amount = Number(tx.total_amount) || 0;
-      row.jumlah_transaksi += 1;
-      row.transactions += 1;
-      row.pemasukan += amount;
-      row.revenue += amount;
-    }
-
-    for (const exp of expenses) {
-      const key = getJakartaPeriodKey(exp.expense_date, "daily");
-      if (!key) continue;
-      const row = ensureRow(key);
-      const amt = Number(exp.amount) || 0;
-      if (exp.category === "bahan_harian") {
-        row.pengeluaran_bahan_harian += amt;
-      } else {
-        row.pengeluaran_perlengkapan += amt;
-      }
-      row.total_pengeluaran += amt;
-      row.expense += amt;
-    }
-
-    return Array.from(map.values())
-      .map((row) => ({
-        ...row,
-        selisih_bersih: row.pemasukan - row.total_pengeluaran,
-      }))
-      .sort((a, b) => b.periode.localeCompare(a.periode));
-  }, [transactions, expenses]);
+  // Rekap khusus tabel rekap (mengikuti mode Harian, Mingguan, Bulanan, atau Range)
+  const recapTableRows = useMemo(
+    () => buildAggregatedRows(recapMode === "range" ? "daily" : recapMode),
+    [buildAggregatedRows, recapMode]
+  );
 
   // Rentang tanggal aktif WIB untuk menyaring transaksi, metode bayar, dan produk terlaris
   const activeWibRange = useMemo<{ startKey: string; endKey: string } | null>(() => {
@@ -315,7 +288,8 @@ export default function AdminPage() {
   }, [transactions, period, activeWibRange]);
 
   const filteredRecapRows = useMemo(() => {
-    if (period !== "range" || !activeWibRange) return recapRows;
+    if (period === "all" || !activeWibRange) return recapRows;
+
     const { startKey, endKey } = activeWibRange;
     return recapRows.filter((row) => {
       const key = row.periode || row.date;
@@ -392,6 +366,7 @@ export default function AdminPage() {
 
       entries.push({
         product_id: Number(item.product_id),
+        transaction_id: txId,
         date: dateStr,
         quantity: Number(item.quantity) || 0,
         txCount: 1,
@@ -425,16 +400,7 @@ export default function AdminPage() {
     router.refresh();
   };
 
-  const headerTitle =
-  activeSection === "overview"
-    ? "Ringkasan & Grafik"
-    : activeSection === "recap"
-    ? "Tabel Rekap Keuangan"
-    : activeSection === "sales"
-    ? "Rincian Penjualan"
-    : activeSection === "expenses"
-    ? "Rincian Pengeluaran"
-    : "Varian Es WatMel";
+  const headerTitle = HEADER_TITLES[activeSection];
 
   return (
     // Cegah overflow horizontal global pada HP & tablet
@@ -499,94 +465,22 @@ export default function AdminPage() {
                 Memuat data dashboard admin...
               </p>
             </div>
-            ) : activeSection === "sales" ? (
-  <DailySalesDetail todayWib={todayWib} />
+          ) : activeSection === "sales" ? (
+            <DailySalesDetail todayWib={todayWib} />
           ) : activeSection === "overview" ? (
             <>
-              {/* Toolbar periode & cetak: scroll horizontal aman di HP sempit, wrap rapi di tablet */}
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 print:hidden">
-                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 min-w-0">
-                  <div className="inline-flex max-w-full overflow-x-auto rounded-lg bg-white border border-slate-200 p-0.5 shadow-2xs shrink-0">
-                    {(
-                      [
-                        { id: "daily", label: "Harian" },
-                        { id: "weekly", label: "Mingguan" },
-                        { id: "monthly", label: "Bulanan" },
-                        { id: "range", label: "Range" },
-                        { id: "all", label: "Semua" },
-                      ] as const
-                    ).map((tab) => (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setPeriod(tab.id)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-semibold transition cursor-pointer shrink-0 touch-manipulation ${
-                          period === tab.id
-                            ? "bg-blue-600 text-white"
-                            : "text-slate-600 hover:text-slate-900"
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {period === "range" ? (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <input
-                        type="date"
-                        aria-label="Tanggal mulai"
-                        max={rangeEnd || todayWib || undefined}
-                        value={rangeStart}
-                        onChange={(e) => setRangeStart(e.target.value || todayWib)}
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer"
-                      />
-                      <span className="text-xs text-slate-400">s/d</span>
-                      <input
-                        type="date"
-                        aria-label="Tanggal akhir"
-                        min={rangeStart || undefined}
-                        max={todayWib || undefined}
-                        value={rangeEnd}
-                        onChange={(e) => setRangeEnd(e.target.value || todayWib)}
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer"
-                      />
-                    </div>
-                  ) : period !== "all" ? (
-                    <input
-                      type="date"
-                      aria-label="Filter berdasarkan tanggal"
-                      max={todayWib || undefined}
-                      value={selectedDate}
-                      onChange={(e) => setSelectedDate(e.target.value || todayWib)}
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 cursor-pointer"
-                    />
-                  ) : null}
-
-                  {period !== "all" &&
-                    period !== "range" &&
-                    todayWib &&
-                    selectedDate &&
-                    selectedDate !== todayWib && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDate(todayWib)}
-                        className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition cursor-pointer shrink-0 touch-manipulation"
-                      >
-                        Hari ini
-                      </button>
-                    )}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer shadow-2xs shrink-0 self-start sm:self-auto touch-manipulation"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Cetak Laporan</span>
-                </button>
-              </div>
+              {/* Toolbar periode & cetak */}
+              <DashboardFilterBar
+                period={period}
+                onPeriodChange={setPeriod}
+                selectedDate={selectedDate}
+                onSelectedDateChange={setSelectedDate}
+                rangeStart={rangeStart}
+                onRangeStartChange={setRangeStart}
+                rangeEnd={rangeEnd}
+                onRangeEndChange={setRangeEnd}
+                todayWib={todayWib}
+              />
 
               <KpiCards
                 rows={dailyRecapRows}
@@ -602,9 +496,9 @@ export default function AdminPage() {
               <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 print:hidden">
                 {(
                   [
+                    { id: "perbandingan", label: "Perbandingan" },
                     { id: "pendapatan", label: "Pendapatan" },
                     { id: "pengeluaran", label: "Pengeluaran" },
-                    { id: "perbandingan", label: "Perbandingan" },
                   ] as const
                 ).map((modeItem) => {
                   const active = trendMode === modeItem.id;
@@ -639,23 +533,43 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              {/* Grafik arus kas di baris tersendiri agar batang tetap lega */}
-              <div className="min-w-0">
-                <CashflowChart rows={filteredRecapRows} period={chartPeriod} />
-              </div>
+              {/* Grid 2 kolom berderet ke samping: Arus Kas & Top Products */}
+              <section className="admin-bottom-grid gap-3.5 items-stretch min-w-0">
+                <div className="min-w-0 overflow-hidden">
+                  <CashflowChart rows={filteredRecapRows} period={chartPeriod} />
+                </div>
 
-              {/* Heatmap produk terlaris */}
-              <div className="min-w-0">
-                <TopProductsChart
-                  entries={topProductEntries}
-                  catalogProducts={products}
-                  maxProducts={6}
-                  period={period}
-                  selectedDate={selectedDate}
-                  startDate={rangeStart}
-                  endDate={rangeEnd}
-                />
-              </div>
+                <div className="min-w-0 overflow-hidden">
+                  <TopProductsChart
+                    entries={topProductEntries}
+                    catalogProducts={products}
+                    maxProducts={6}
+                    period={period}
+                    selectedDate={selectedDate}
+                    startDate={rangeStart}
+                    endDate={rangeEnd}
+                  />
+                </div>
+              </section>
+
+              <style jsx>{`
+                .admin-bottom-grid {
+                  display: grid;
+                  grid-template-columns: minmax(0, 1fr);
+                }
+                @media (min-width: 1024px) {
+                  .admin-bottom-grid {
+                    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.35fr);
+                  }
+                }
+                @media print {
+                  .admin-bottom-grid {
+                    display: grid !important;
+                    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.35fr) !important;
+                    gap: 10px !important;
+                  }
+                }
+              `}</style>
             </>
           ) : activeSection === "expenses" ? (
             <DailyExpenseDetail
@@ -664,7 +578,16 @@ export default function AdminPage() {
               onChanged={loadAdminData}
             />
           ) : activeSection === "recap" ? (
-            <RecapTable rows={filteredRecapRows} period={chartPeriod} />
+            <RecapTable
+              rows={recapTableRows}
+              period={recapMode === "range" ? "daily" : recapMode}
+              mode={recapMode}
+              onModeChange={setRecapMode}
+              rangeStart={rangeStart}
+              rangeEnd={rangeEnd}
+              onRangeStartChange={setRangeStart}
+              onRangeEndChange={setRangeEnd}
+            />
           ) : (
             <ProductManager products={products} onRefresh={loadAdminData} />
           )}

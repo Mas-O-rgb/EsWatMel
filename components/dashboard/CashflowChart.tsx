@@ -62,9 +62,6 @@ export default function CashflowChart({ rows, period }: CashflowChartProps) {
           <h3 className="text-xs sm:text-sm font-bold text-slate-900">
             Perbandingan arus kas berdasarkan periode yang dipilih.
           </h3>
-          <p className="text-[11px] text-slate-400 print:hidden">
-            Sentuh batang di HP/tablet untuk melihat detail
-          </p>
         </div>
       </div>
 
@@ -83,16 +80,18 @@ export default function CashflowChart({ rows, period }: CashflowChartProps) {
         </div>
       )}
 
-      {/* Area batang arus kas: overflow-visible saat print agar batang tidak terpotong */}
-      <div className="h-32 sm:h-36 flex items-end gap-1.5 pt-2 border-b border-slate-100 pb-1 overflow-x-auto print:overflow-visible">
+      {/* Area batang arus kas memanjang mengisi ruang kartu */}
+      <div className="flex-1 min-h-40 sm:min-h-48 flex items-end gap-1 pt-2 border-b border-slate-100 pb-1 overflow-x-auto print:overflow-visible">
         {points.length === 0 ? (
           <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
             Belum ada data arus kas.
           </div>
         ) : (
           points.map((pt) => {
-            const incPct = Math.max(2, Math.round((pt.inc / maxVal) * 100));
-            const expPct = Math.max(2, Math.round((pt.exp / maxVal) * 100));
+            const incPct =
+              pt.inc > 0 ? Math.max(5, Math.round((pt.inc / maxVal) * 100)) : 0;
+            const expPct =
+              pt.exp > 0 ? Math.max(5, Math.round((pt.exp / maxVal) * 100)) : 0;
             const isSelected = activePoint?.key === pt.key;
 
             return (
@@ -101,20 +100,20 @@ export default function CashflowChart({ rows, period }: CashflowChartProps) {
                 type="button"
                 onClick={() => handleSelectPoint(pt.key)}
                 title={`${pt.fullLabel}\nPemasukan: ${formatRupiah(pt.inc)}\nPengeluaran: ${formatRupiah(pt.exp)}`}
-                className={`flex-1 min-w-6 h-full flex flex-col justify-end items-center gap-1 rounded-md px-0.5 transition cursor-pointer touch-manipulation ${
+                className={`flex-1 min-w-7 h-full flex flex-col justify-end items-center gap-1.5 rounded-md px-0.5 transition cursor-pointer touch-manipulation ${
                   isSelected ? "bg-slate-100/90 ring-1 ring-slate-300" : "hover:bg-slate-50"
                 }`}
               >
-                <div className="w-full h-24 flex items-end justify-center gap-0.5">
+                <div className="w-full flex-1 min-h-0 flex items-end justify-center gap-0.5 sm:gap-1">
                   <div
-                    className="w-2 rounded-t-xs transition-all print:border print:border-rose-700"
+                    className="w-2.5 sm:w-3.5 max-w-4 rounded-t-xs transition-all print:border print:border-rose-700"
                     style={{
                       height: `${incPct}%`,
                       backgroundColor: isSelected ? "#e11d48" : "#f43f5e",
                     }}
                   />
                   <div
-                    className="w-2 rounded-t-xs transition-all print:border print:border-emerald-700"
+                    className="w-2.5 sm:w-3.5 max-w-4 rounded-t-xs transition-all print:border print:border-emerald-700"
                     style={{
                       height: `${expPct}%`,
                       backgroundColor: isSelected ? "#059669" : "#10b981",

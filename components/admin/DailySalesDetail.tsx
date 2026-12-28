@@ -80,8 +80,7 @@ export default function DailySalesDetail({ todayWib }: DailySalesDetailProps) {
   const [sales, setSales] = useState<RawSaleRow[]>([]);
   const [items, setItems] = useState<RawSaleItemRow[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
-
-	const [productMap, setProductMap] = useState<Record<number, string>>({});
+  const [productMap, setProductMap] = useState<Record<number, string>>({});
 
   // Memuat daftar transaksi, item per transaksi, dan nama varian produk
   const loadSalesData = useCallback(async () => {
@@ -105,12 +104,12 @@ export default function DailySalesDetail({ todayWib }: DailySalesDetailProps) {
         setItems(itemRes.data as RawSaleItemRow[]);
       }
       if (!prodRes.error && prodRes.data) {
-  const record: Record<number, string> = {};
-  for (const p of prodRes.data as ProductNameRow[]) {
-    record[Number(p.id)] = p.name;
-  }
-  setProductMap(record);
-}
+        const record: Record<number, string> = {};
+        for (const p of prodRes.data as ProductNameRow[]) {
+          record[Number(p.id)] = p.name;
+        }
+        setProductMap(record);
+      }
     } finally {
       setLoading(false);
     }
@@ -295,65 +294,61 @@ export default function DailySalesDetail({ todayWib }: DailySalesDetailProps) {
           </div>
         </div>
 
-        {/* Tabel riwayat transaksi dengan scroll horizontal aman di HP */}
-        <div className="rounded-xl border border-slate-200/90 overflow-x-auto">
-          <table className="w-full min-w-[640px] text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-bold text-slate-600">
-                <th className="py-2.5 px-3 w-12">No.</th>
-                <th className="py-2.5 px-3 w-28">Tanggal</th>
-                <th className="py-2.5 px-3 w-16">Jam</th>
-                <th className="py-2.5 px-3">Varian Dibeli</th>
-                <th className="py-2.5 px-3 w-20 text-center">Cup</th>
-                <th className="py-2.5 px-3 w-24">Metode</th>
-                <th className="py-2.5 px-3 w-32 text-right">Nominal</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-xs">
-              {filteredSales.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-10 text-center text-slate-400">
-                    {loading
-                      ? "Memuat catatan penjualan..."
-                      : "Belum ada catatan penjualan pada filter ini."}
-                  </td>
-                </tr>
-              ) : (
-                filteredSales.map((tx, idx) => {
-                  const dateKey = toWibDateKey(tx.sold_at);
-                  const detail = itemsByTx.get(Number(tx.id));
-                  const methodLabel = (tx.payment_method || "tunai").toUpperCase();
+        {/* Scroll hanya di area tabel (vertikal + horizontal aman di HP) */}
+<div className="rounded-xl border border-slate-200/90 max-h-[420px] overflow-auto print:max-h-none print:overflow-visible">
+  <table className="w-full min-w-[740px] text-left border-collapse">
+    <thead className="sticky top-0 z-10 bg-slate-50/95 backdrop-blur-xs">
+      <tr className="border-b border-slate-200 text-[11px] font-bold text-slate-600">
+        <th className="py-2.5 px-3 w-12">No.</th>
+        <th className="py-2.5 px-3 w-28">Tanggal</th>
+        <th className="py-2.5 px-3 w-16">Jam</th>
+        <th className="py-2.5 px-3">Varian Dibeli</th>
+        <th className="py-2.5 px-3 w-20 text-center">Cup</th>
+        <th className="py-2.5 px-3 w-24">Metode</th>
+        <th className="py-2.5 px-3 w-32 text-right">Nominal</th>
+      </tr>
+    </thead>
+    <tbody className="divide-y divide-slate-100 text-xs">
+      {filteredSales.map((tx, idx) => {
+        const dateKey = toWibDateKey(tx.sold_at);
+        const detail = itemsByTx.get(Number(tx.id));
+        const methodLabel = (tx.payment_method || "tunai").toUpperCase();
+        const summaryText = detail?.summary || `Transaksi #${tx.id}`;
 
-                  return (
-                    <tr key={tx.id} className="hover:bg-slate-50/60">
-                      <td className="py-2.5 px-3 text-slate-500 tabular-nums">{idx + 1}.</td>
-                      <td className="py-2.5 px-3 text-slate-700 tabular-nums">
-                        {formatShortDate(dateKey)}
-                      </td>
-                      <td className="py-2.5 px-3 text-slate-500 tabular-nums">
-                        {toWibTimeLabel(tx.sold_at)}
-                      </td>
-                      <td className="py-2.5 px-3 font-medium text-slate-800">
-                        {detail?.summary || `Transaksi #${tx.id}`}
-                      </td>
-                      <td className="py-2.5 px-3 text-center font-semibold text-slate-700 tabular-nums">
-                        {detail?.cups ?? 0}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                          {methodLabel}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-bold text-slate-900 tabular-nums">
-                        {formatRupiah(Number(tx.total_amount) || 0)}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        return (
+          <tr key={tx.id} className="hover:bg-slate-50/60">
+            <td className="py-2.5 px-3 text-slate-500 tabular-nums whitespace-nowrap">
+              {idx + 1}.
+            </td>
+            <td className="py-2.5 px-3 text-slate-700 tabular-nums whitespace-nowrap">
+              {formatShortDate(dateKey)}
+            </td>
+            <td className="py-2.5 px-3 text-slate-500 tabular-nums whitespace-nowrap">
+              {toWibTimeLabel(tx.sold_at)}
+            </td>
+            <td
+              className="py-2.5 px-3 font-medium text-slate-800 max-w-[340px] xl:max-w-[460px] truncate print:max-w-none print:whitespace-normal"
+              title={summaryText}
+            >
+              {summaryText}
+            </td>
+            <td className="py-2.5 px-3 text-center font-semibold text-slate-700 tabular-nums whitespace-nowrap">
+              {detail?.cups ?? 0}
+            </td>
+            <td className="py-2.5 px-3 whitespace-nowrap">
+              <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
+                {methodLabel}
+              </span>
+            </td>
+            <td className="py-2.5 px-3 text-right font-bold text-slate-900 tabular-nums whitespace-nowrap">
+              {formatRupiah(Number(tx.total_amount) || 0)}
+            </td>
+          </tr>
+        );
+      })}
+    </tbody>
+  </table>
+</div>
       </div>
 
       {/* Ringkasan total di bagian bawah */}

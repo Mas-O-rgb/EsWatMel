@@ -6,6 +6,7 @@ import { Product } from "@/lib/types";
 
 export interface TopProductsSaleEntry {
   product_id: number;
+  transaction_id?: number;
   date: string;
   quantity: number;
   txCount?: number;
@@ -245,11 +246,16 @@ export default function TopProductsChart({
       }
     }
 
-    // Agregasi per produk & per kolom
-    const cellMap = new Map<number, Map<string, { cups: number; txCount: number }>>();
+    // Agregasi per produk & per kolom (hitung transaksi unik jika transaction_id tersedia)
+    const cellMap = new Map<
+      number,
+      Map<string, { cups: number; txIds: Set<string>; fallbackTx: number }>
+    >();
+    const productTxMap = new Map<number, { txIds: Set<string>; fallbackTx: number }>();
     const latestColKey = activeCols[activeCols.length - 1] || "";
 
-    for (const en of entries) {
+    for (let idx = 0; idx < entries.length; idx += 1) {
+      const en = entries[idx];
       const dateStr = (en.date || "").slice(0, 10);
       if (!dateStr) continue;
 
@@ -265,34 +271,62 @@ export default function TopProductsChart({
       const pid = Number(en.product_id);
       let pMap = cellMap.get(pid);
       if (!pMap) {
-        pMap = new Map<string, { cups: number; txCount: number }>();
+        pMap = new Map();
         cellMap.set(pid, pMap);
       }
 
-      const prev = pMap.get(bucket) || { cups: 0, txCount: 0 };
-      const addCups = Number(en.quantity) || 0;
-      const addTx = Number(en.txCount ?? 1) || 1;
+      const prev = pMap.get(bucket) || {
+        cups: 0,
+        txIds: new Set<string>(),
+        fallbackTx: 0,
+      };
+      const prodTx = productTxMap.get(pid) || {
+        txIds: new Set<string>(),
+        fallbackTx: 0,
+      };
 
-      pMap.set(bucket, {
-        cups: prev.cups + addCups,
-        txCount: prev.txCount + addTx,
-      });
+      const addCups = Number(en.quantity) || 0;
+      prev.cups += addCups;
+
+      if (typeof en.transaction_id === "number" && !Number.isNaN(en.transaction_id)) {
+        const txKey = String(en.transaction_id);
+        prev.txIds.add(txKey);
+        prodTx.txIds.add(txKey);
+      } else {
+        const addTx = Number(en.txCount ?? 1) || 1;
+        prev.fallbackTx += addTx;
+        prodTx.fallbackTx += addTx;
+      }
+
+      pMap.set(bucket, prev);
+      productTxMap.set(pid, prodTx);
     }
 
     let peakScore = 1;
     const rowsWithMeta = catalogProducts.map((p) => {
       const pMap = cellMap.get(p.id);
+      const prodTx = productTxMap.get(p.id);
       let totalCups = 0;
-      let totalTx = 0;
 
       const cells = activeCols.map((k) => {
-        const stat = pMap?.get(k) || { cups: 0, txCount: 0 };
-        totalCups += stat.cups;
-        totalTx += stat.txCount;
-        const score = stat.cups + stat.txCount * 2;
+        const stat = pMap?.get(k);
+        const cups = stat?.cups || 0;
+        const txCount = stat
+          ? stat.txIds.size > 0
+            ? stat.txIds.size
+            : stat.fallbackTx
+          : 0;
+        totalCups += cups;
+        const score = cups + txCount * 2;
         if (score > peakScore) peakScore = score;
-        return { key: k, cups: stat.cups, txCount: stat.txCount, score };
+        return { key: k, cups, txCount, score };
       });
+
+      const totalTx = prodTx
+        ? prodTx.txIds.size > 0
+          ? prodTx.txIds.size
+          : prodTx.fallbackTx
+        : 0;
 
       const latestCell = cells[cells.length - 1] || {
         key: latestColKey,
@@ -367,9 +401,6 @@ export default function TopProductsChart({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-xs sm:text-sm font-bold text-slate-900">Top Products</h3>
-          <p className="text-[11px] text-slate-400 print:hidden">
-            Mengikuti filter periode utama • Sentuh kotak di HP/tablet untuk melihat detail
-          </p>
         </div>
 
         <button
@@ -426,7 +457,7 @@ export default function TopProductsChart({
               <div className="col-span-4 sm:col-span-3 min-w-0 pr-1">
                 <p className="text-xs font-semibold text-slate-800 truncate">{row.name}</p>
                 <p className="text-[10px] text-slate-400 tabular-nums truncate">
-                  {row.totalCups} cup • {row.totalTx} tx
+                  {row.totalCups} cup
                 </p>
               </div>
 
@@ -472,26 +503,31 @@ export default function TopProductsChart({
       </div>
 
       {/* Legenda gradasi 4 tingkat */}
-      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100 text-[10px] text-slate-500">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[10px] text-slate-600">
         <div className="flex flex-wrap items-center gap-2.5">
           {(
             [
-              ["sedikit", "Sedikit"],
-              ["lumayan_sedikit", "Lumayan sedikit"],
-              ["lumayan_banyak", "Lumayan banyak"],
-              ["banyak", "Banyak"],
+              ["sedikit", "Sedikit", "<25%"],
+              ["lumayan_sedikit", "Lumayan sedikit", "25–49%"],
+              ["lumayan_banyak", "Lumayan banyak", "50–74%"],
+              ["banyak", "Banyak", "≥75%"],
             ] as const
-          ).map(([lvl, text]) => (
-            <span key={lvl} className="inline-flex items-center gap-1">
+          ).map(([lvl, text, pctLabel]) => (
+            <span
+              key={lvl}
+              className="inline-flex items-center gap-1.5 rounded-md bg-slate-50/90 px-1.5 py-0.5 border border-slate-200/70 print:bg-white"
+            >
               <span
-                className="w-2.5 h-2.5 rounded-xs print:border print:border-slate-300"
+                className="w-2.5 h-2.5 rounded-xs shrink-0 print:border print:border-slate-300"
                 style={{ backgroundColor: GRADATION_STYLE[lvl].bg }}
               />
-              <span>{text}</span>
+              <span className="font-medium text-slate-700">{text}</span>
+              <span className="text-slate-400 tabular-nums print:text-slate-600">
+                {pctLabel}
+              </span>
             </span>
           ))}
         </div>
-        <span>Skor: cup + transaksi</span>
       </div>
     </div>
   );
